@@ -101,7 +101,7 @@ phase "Verify data from $FROM"
 verify_persisted "$STATE"
 if [ "${MIGRATION_LOAD:-0}" = 1 ]; then
   check tempo-migration-load 120 load_traces_present "$WORK/load" "$LOAD_STOP"
-  [ -s "$WORK/load-report.txt" ] && sort -u "$WORK/load-report.txt" | sed 's/^/    /'
+  load_report
 fi
 
 phase "Verify the upgraded stack works"
