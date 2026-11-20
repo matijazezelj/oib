@@ -158,7 +158,7 @@ write_load_start() { # FILE
   ( n=0
     while :; do
       n=$((n + 1))
-      seed_loki_line "load-$LOAD_RUN" "load $n" && echo "$(date +%s%3N) log $n" >>"$file"
+      seed_loki_line "load-$LOAD_RUN" "load $n $LOAD_RUN" && echo "$(date +%s%3N) log $n" >>"$file"
       t=$(hex 32)
       seed_trace "load-$LOAD_RUN" "$t" && echo "$(date +%s%3N) trace $t" >>"$file"
       sleep 0.2
@@ -183,7 +183,7 @@ load_logs_present() { # LOADFILE CUTOFF_MS
   [ -n "$want" ] || return 0
   have=$(curl -fsS -G "$LOKI/loki/api/v1/query_range" --data-urlencode "query={job=\"oib-acceptance\",run=\"load-$LOAD_RUN\"}" \
            --data-urlencode "start=$(( $(date +%s) - 3600 ))000000000" --data-urlencode 'limit=5000' \
-         | jq -r '.data.result[].values[][1]' | sort -u)
+         | jq -r '.data.result[].values[][1]' | awk '{ print $1, $2 }' | sort -u)
   missing=$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have"))
   if [ -n "$missing" ]; then
     printf '%s\n' "$missing" | awk '{ print $2 }' >"$WORK/load-missing.logs"
@@ -210,7 +210,9 @@ load_report() {
 # Background recorder of docker pause/unpause events ("<unix-ns> <action> <name>"),
 # so a loss can be placed against the moment the container was really frozen.
 pause_events_start() { # FILE
-  docker events --filter type=container --filter event=pause --filter event=unpause \
+  # --since replays events from now, so none is missed while docker events starts.
+  docker inspect -f '{{.State.StartedAt}}' oib-loki >"$1.loki-started" 2>/dev/null
+  docker events --since "$(date +%s.%N)" --filter type=container --filter event=pause --filter event=unpause \
     --format '{{.TimeNano}} {{.Action}} {{.Actor.Attributes.name}}' >"$1" 2>/dev/null &
   EVENTS_PID=$!
 }
@@ -221,32 +223,34 @@ pause_events_stop() { sleep 1; kill "$EVENTS_PID" 2>/dev/null; wait "$EVENTS_PID
 # relative to Loki's pause, and whether its text is in the archive's WAL. In the
 # WAL: the backup kept it and the restore (WAL replay) dropped it. Not in the
 # WAL: it never reached the archived files. Written to $WORK/loki-diagnosis.txt.
+# Runs under set -euo pipefail, so a search that finds nothing must not fail.
 loki_loss_diagnose() { # ARCHIVE LOADFILE EVENTS
   local archive=$1 load=$2 events=$3 dir="$WORK/loki-archive" pause unpause n ack hits last
   [ -s "$WORK/load-missing.logs" ] || return 0
   pause=$(awk '$2 == "pause" && $3 == "oib-loki" { print int($1 / 1000000); exit }' "$events")
   unpause=$(awk '$2 == "unpause" && $3 == "oib-loki" { print int($1 / 1000000); exit }' "$events")
   rm -rf "$dir"; mkdir -p "$dir"
-  tar -xzf "$archive" -C "$dir" 2>/dev/null
+  tar -xzf "$archive" -C "$dir" 2>/dev/null || true
   {
     if [ -n "$pause" ]; then
-      echo "oib-loki paused at $pause, unpaused after $(( ${unpause:-$pause} - pause )) ms"
+      echo "oib-loki paused at $pause, unpaused after $(( ${unpause:-$pause} - pause )) ms," \
+        "up for $(( pause / 1000 - $(date -d "$(cat "$events.loki-started" 2>/dev/null)" +%s 2>/dev/null || echo $(( pause / 1000 ))) )) s"
     else
       echo "no pause event recorded for oib-loki"; pause=0
     fi
     echo "WAL files in the archive:"
-    tar -tzvf "$archive" 2>/dev/null | awk '$NF ~ /(^|\/)wal\// { print "  " $3, $NF }'
+    tar -tzvf "$archive" 2>/dev/null | awk '$NF ~ /(^|\/)wal\/.*[^\/]$/ { print "  " $3, $NF }'
     # The WAL stores line text uncompressed; chunks and checkpoints do not, so
     # only lines still in WAL segments can be found this way.
     while read -r n; do
       ack=$(awk -v n="$n" '$2 == "log" && $3 == n { print $1; exit }' "$load")
-      hits=$(grep -rlaE "load $n([^0-9]|\$)" "$dir" 2>/dev/null | sed "s|^$dir/||" | tr '\n' ' ')
-      echo "missing load $n: acknowledged $(( pause - ack )) ms before the pause; in archive: ${hits:-no}"
+      hits=$(grep -rlaF "load $n $LOAD_RUN" "$dir" 2>/dev/null | sed "s|^$dir/||" | tr '\n' ' ' || true)
+      echo "missing load $n: acknowledged $(( ack - pause )) ms from the pause (negative: before it); in archive: ${hits:-no}"
     done <"$WORK/load-missing.logs"
     # Control: the last line that was restored, which should be in the WAL too.
-    last=$(awk -v p="$pause" '$2 == "log" && $1 < p { print $3 }' "$load" | grep -vxFf "$WORK/load-missing.logs" | tail -1)
+    last=$(awk -v p="$pause" '$2 == "log" && $1 < p { print $3 }' "$load" | grep -vxFf "$WORK/load-missing.logs" | tail -1 || true)
     if [ -n "$last" ]; then
-      hits=$(grep -rlaE "load $last([^0-9]|\$)" "$dir" 2>/dev/null | sed "s|^$dir/||" | tr '\n' ' ')
+      hits=$(grep -rlaF "load $last $LOAD_RUN" "$dir" 2>/dev/null | sed "s|^$dir/||" | tr '\n' ' ' || true)
       echo "control, restored line load $last: in archive: ${hits:-no}"
     fi
     echo "acknowledged after the pause started (rightly not in the archive): $(awk -v p="$pause" -v u="${unpause:-$pause}" '$2 == "log" && $1 >= p && $1 <= u' "$load" | wc -l) lines"
