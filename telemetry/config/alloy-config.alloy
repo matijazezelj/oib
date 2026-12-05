@@ -1,8 +1,16 @@
 // Grafana Alloy configuration for OpenTelemetry collection
-// Receives OTLP on 4317 (gRPC) and 4318 (HTTP) and forwards
+// Forwards OTLP
 //   traces  -> Tempo
 //   metrics -> Prometheus (its native OTLP endpoint)
 //   logs    -> Loki (its native OTLP endpoint)
+//
+// Two receivers feed the same pipeline:
+//   - "default" (this file): 4317/4318 inside the container, reached by
+//     containers on oib-network as oib-alloy-telemetry:4317/4318. No auth;
+//     oib-network is the trust boundary, as for Loki and Prometheus.
+//   - "ingress" (ingress.alloy or ingress-auth.alloy, chosen by compose):
+//     14317/14318, published on the host as OTEL_GRPC_PORT/OTEL_HTTP_PORT.
+//     With OTEL_AUTH_TOKEN set it requires "Authorization: Bearer <token>".
 
 // ==================== OTLP Receiver ====================
 
@@ -16,13 +24,36 @@ otelcol.receiver.otlp "default" {
   }
 
   output {
+    traces  = [otelcol.processor.memory_limiter.default.input]
+    metrics = [otelcol.processor.memory_limiter.default.input]
+    logs    = [otelcol.processor.memory_limiter.default.input]
+  }
+}
+
+// ==================== Processors ====================
+
+// Refuse data (senders get a retryable error) instead of running out of memory
+// when a sender floods the pipeline. Percentages of the container's 512M limit.
+otelcol.processor.memory_limiter "default" {
+  check_interval         = "1s"
+  limit_percentage       = 75
+  spike_limit_percentage = 15
+
+  output {
     traces  = [otelcol.processor.batch.default.input]
     metrics = [otelcol.processor.batch.default.input]
     logs    = [otelcol.processor.batch.default.input]
   }
 }
 
-// ==================== Processors ====================
+// To drop a high-cardinality attribute (a request ID, a user ID, a full URL)
+// before it reaches Prometheus or Loki, add a processor between batch and the
+// exporters, e.g.:
+//   otelcol.processor.attributes "drop_noisy" {
+//     action { key = "http.url"  action = "delete" }
+//     output { metrics = [otelcol.exporter.otlphttp.prometheus.input] }
+//   }
+// and point the batch processor's metrics output at it.
 
 // Batch for efficient export
 otelcol.processor.batch "default" {
