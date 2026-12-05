@@ -4,8 +4,11 @@ services:
   tempo:
     image: grafana/tempo:${TEMPO_VERSION:-3.1.1}
     container_name: oib-tempo
-    env_file:
-      - ../.env
+    # Only what the container needs, not the whole root .env (which holds
+    # GRAFANA_ADMIN_PASSWORD and POSTGRES_PASSWORD); Compose still reads .env
+    # to fill in the ${...} values in this file.
+    environment:
+      - TZ=${TZ:-UTC}
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     ports:
       - "127.0.0.1:${TEMPO_HTTP_PORT:-3200}:3200"   # Tempo HTTP
