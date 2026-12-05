@@ -121,15 +121,16 @@ After installation, each stack will display integration endpoints:
 > **From Docker containers**: Use hostnames like `oib-prometheus:9090` on `oib-network`
 
 ### Telemetry Stack
-- **OTLP gRPC**: `localhost:4317` by default; set `OTEL_BIND_ADDR=0.0.0.0` to accept traces from LAN clients
-- **OTLP HTTP**: `http://localhost:4318` by default; set `OTEL_BIND_ADDR=0.0.0.0` to accept traces from LAN clients
+- **OTLP gRPC**: `localhost:4317` by default; set `OTEL_BIND_ADDR=0.0.0.0` to accept LAN clients
+- **OTLP HTTP**: `http://localhost:4318` by default; set `OTEL_BIND_ADDR=0.0.0.0` to accept LAN clients
+- **OTLP signals**: traces go to Tempo, metrics to Prometheus (a metric's `service.name` becomes its `job` label), logs to Loki (`service_name` label; `trace_id` and `span_id` as structured metadata)
 - **Tempo API**: `http://localhost:3200` (localhost only); Tempo gRPC on `localhost:9095`
 - **Alloy Telemetry UI**: `http://localhost:12346` (localhost only)
 
 > **From Docker containers**: Use `oib-alloy-telemetry:4317` (gRPC) or `http://oib-alloy-telemetry:4318` (HTTP) on `oib-network`. On Linux, `host.docker.internal:4318` does not reach the receivers while `OTEL_BIND_ADDR` is the default `127.0.0.1`.
 
 ### Profiling Stack (Optional)
-- **Pyroscope**: `http://localhost:4040` (localhost only; there is no bind-address setting, so SDKs on other hosts cannot reach it)
+- **Pyroscope**: `http://localhost:4040` (localhost only by default; set `PYROSCOPE_BIND_ADDR=0.0.0.0` for SDKs on other hosts)
 - **Install**: `make install-profiling`, then `make restart-grafana`
 
 > **From Docker containers**: Use `oib-pyroscope:4040` on `oib-network`
@@ -192,7 +193,7 @@ cp .env.example .env
 | `BLACKBOX_PORT` | `9115` | Blackbox Exporter port (localhost only) |
 | `TEMPO_HTTP_PORT` | `3200` | Tempo HTTP API port (localhost only) |
 | `TEMPO_GRPC_PORT` | `9095` | Tempo gRPC port (localhost only) |
-| `OTEL_BIND_ADDR` | `127.0.0.1` | Bind address for OTLP receivers; use `0.0.0.0` for LAN trace ingestion |
+| `OTEL_BIND_ADDR` | `127.0.0.1` | Bind address for OTLP receivers; use `0.0.0.0` for LAN ingestion |
 | `OTEL_GRPC_PORT` | `4317` | OTLP gRPC receiver |
 | `OTEL_HTTP_PORT` | `4318` | OTLP HTTP receiver |
 | `ALLOY_TELEMETRY_PORT` | `12346` | Alloy telemetry UI port (localhost only) |
@@ -451,7 +452,9 @@ Labels such as `prometheus.scrape=true` are **not** read by OIB. Add a static sc
       - targets: ['my-app:8080']   # my-app attached to oib-network
 ```
 
-### Send traces via OTLP
+### Send traces, metrics and logs via OTLP
+
+Point any OpenTelemetry SDK or Collector at OIB's OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`, or `http://oib-alloy-telemetry:4318` from containers on `oib-network`). Traces, metrics and logs are all stored: in Tempo, Prometheus and Loki.
 
 ```python
 # Python example with OpenTelemetry
@@ -472,6 +475,26 @@ const exporter = new OTLPTraceExporter({
 ```
 
 > 💡 See `examples/` for complete working Python Flask, Node.js Express, Ruby on Rails, and PHP apps with full observability.
+
+### Linking traces and logs
+
+A span's **Logs for this span** link in Grafana finds the logs, from ±5 minutes around the span, that carry its trace ID. That works when your logs carry it:
+
+- **Logs sent over OTLP** (an OpenTelemetry logs SDK or bridge, such as Python's `LoggingHandler` or Java's Logback appender) include the active trace ID automatically. Loki keeps it as `trace_id` metadata.
+- **Logs written to stdout** (collected by the logging stack) need the trace ID in the line. Add it to your log format, as the demo app does:
+
+  ```python
+  class TraceIdFilter(logging.Filter):
+      def filter(self, record):
+          ctx = trace.get_current_span().get_span_context()
+          record.trace_id = format(ctx.trace_id, "032x") if ctx.is_valid else "-"
+          return True
+  # format: '%(asctime)s %(levelname)s trace_id=%(trace_id)s %(message)s'
+  ```
+
+  Most languages have the same thing ready-made: OpenTelemetry's logging instrumentation for Python (`OTEL_PYTHON_LOG_CORRELATION=true`), `@opentelemetry/instrumentation-pino` / `-winston` for Node.js, and MDC (`trace_id`) in Java.
+
+Logs without a trace ID can't be linked; query them in Explore → Loki by service and time instead.
 
 ## 🔍 Endpoint Probing (Blackbox Exporter)
 

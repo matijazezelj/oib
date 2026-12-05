@@ -49,6 +49,51 @@ seed_grafana() { # RUN
 
 # ---------- readers (succeed only when the data is there) ----------
 
+# OTLP metric and log, sent to the telemetry Alloy like an instrumented app would.
+seed_otlp_metric() { # RUN
+  curl -fsS -o /dev/null -X POST "$OTLP/v1/metrics" -H 'Content-Type: application/json' -d "{
+    \"resourceMetrics\": [{
+      \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"oib-acceptance-$1\"}}]},
+      \"scopeMetrics\": [{\"metrics\": [{\"name\": \"oib_acceptance_otlp\", \"gauge\": {\"dataPoints\": [
+        {\"asDouble\": 42, \"timeUnixNano\": \"$(date +%s%N)\"}
+      ]}}]}]
+    }]
+  }"
+}
+seed_otlp_log() { # RUN TRACE_ID
+  curl -fsS -o /dev/null -X POST "$OTLP/v1/logs" -H 'Content-Type: application/json' -d "{
+    \"resourceLogs\": [{
+      \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"oib-acceptance-$1\"}}]},
+      \"scopeLogs\": [{\"logRecords\": [{
+        \"timeUnixNano\": \"$(date +%s%N)\", \"severityText\": \"INFO\",
+        \"body\": {\"stringValue\": \"oib-otlp-marker $1\"}, \"traceId\": \"$2\", \"spanId\": \"$(hex 16)\"
+      }]}]
+    }]
+  }"
+}
+has_otlp_metric() { # RUN
+  curl -fsS -G "$PROM/api/v1/query" --data-urlencode "query=oib_acceptance_otlp{job=\"oib-acceptance-$1\"}" \
+    | jq -e '.data.result[0].value[1] == "42"' >/dev/null
+}
+has_otlp_log() { # RUN
+  curl -fsS -G "$LOKI/loki/api/v1/query_range" --data-urlencode "query={service_name=\"oib-acceptance-$1\"}" \
+    --data-urlencode "start=$(( $(date +%s) - 3600 ))000000000" --data-urlencode 'limit=10' \
+    | jq -e --arg m "oib-otlp-marker $1" '[.data.result[].values[][1]] | index($m) != null' >/dev/null
+}
+
+# Grafana's provisioned trace-to-logs query, for TRACE_ID, finds the OTLP log
+# that carries it (as trace_id metadata, not in the line).
+has_trace_logs() { # RUN TRACE_ID
+  local q
+  q=$(curl -fsS -u "$GRAFANA_AUTH" "$GRAFANA/api/datasources/uid/tempo" | jq -er '.jsonData.tracesToLogsV2.query') || return 1
+  # shellcheck disable=SC2016  # Grafana's literal placeholder, not a shell expansion
+  # shellcheck disable=SC2016  # Grafana's literal placeholder, not a shell expansion
+  q=${q//'${__trace.traceId}'/$2}
+  curl -fsS -G "$LOKI/loki/api/v1/query_range" --data-urlencode "query=$q" \
+    --data-urlencode "start=$(( $(date +%s) - 3600 ))000000000" --data-urlencode 'limit=10' \
+    | jq -e --arg m "oib-otlp-marker $1" '[.data.result[].values[][1]] | index($m) != null' >/dev/null
+}
+
 has_log() { # RUN
   local start=$(( $(date +%s) - 86400 ))
   curl -fsS -G "$LOKI/loki/api/v1/query_range" --data-urlencode "query={job=\"oib-acceptance\",run=\"$1\"}" \
@@ -422,6 +467,11 @@ verify_functional() {
   seed_trace "$run" "$trace" || true
   check live-logs   "$t" has_log "$run"
   check live-traces "$t" has_trace_by_id "$run" "$trace"
+  seed_otlp_metric "$run" || true
+  seed_otlp_log "$run" "$trace" || true
+  check live-otlp-metrics "$t" has_otlp_metric "$run"
+  check live-otlp-logs    "$t" has_otlp_log "$run"
+  check trace-to-logs     "$t" has_trace_logs "$run" "$trace"
   if [ "$prof" = with-profiling ]; then
     seed_profile "$run" || true
     check live-profiles "$t" has_profile "$run"

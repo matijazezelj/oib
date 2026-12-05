@@ -1,9 +1,11 @@
-// Grafana Alloy configuration for OpenTelemetry trace collection
-// This config receives OTLP traces and forwards them to Tempo
+// Grafana Alloy configuration for OpenTelemetry collection
+// Receives OTLP on 4317 (gRPC) and 4318 (HTTP) and forwards
+//   traces  -> Tempo
+//   metrics -> Prometheus (its native OTLP endpoint)
+//   logs    -> Loki (its native OTLP endpoint)
 
 // ==================== OTLP Receiver ====================
 
-// Receive traces via OTLP gRPC (port 4317)
 otelcol.receiver.otlp "default" {
   grpc {
     endpoint = "0.0.0.0:4317"
@@ -14,19 +16,23 @@ otelcol.receiver.otlp "default" {
   }
 
   output {
-    traces = [otelcol.processor.batch.default.input]
+    traces  = [otelcol.processor.batch.default.input]
+    metrics = [otelcol.processor.batch.default.input]
+    logs    = [otelcol.processor.batch.default.input]
   }
 }
 
 // ==================== Processors ====================
 
-// Batch traces for efficient export
+// Batch for efficient export
 otelcol.processor.batch "default" {
   timeout = "1s"
   send_batch_size = 1024
 
   output {
-    traces = [otelcol.processor.attributes.default.input]
+    traces  = [otelcol.processor.attributes.default.input]
+    metrics = [otelcol.exporter.otlphttp.prometheus.input]
+    logs    = [otelcol.exporter.otlphttp.loki.input]
   }
 }
 
@@ -66,6 +72,36 @@ otelcol.exporter.otlp "tempo" {
   // in-memory queue and are retried. A batch is dropped once it has been retried
   // for max_elapsed_time, or when the queue is full; a restart of this Alloy
   // container loses the queue.
+  sending_queue {
+    queue_size = 1000
+  }
+  retry_on_failure {
+    max_elapsed_time = "10m"
+  }
+}
+
+// Export metrics to Prometheus's OTLP receiver (--web.enable-otlp-receiver);
+// the exporter appends /v1/metrics. A metric's service.name becomes its job
+// label, and other resource attributes land in target_info.
+otelcol.exporter.otlphttp "prometheus" {
+  client {
+    endpoint = "http://oib-prometheus:9090/api/v1/otlp"
+  }
+  sending_queue {
+    queue_size = 1000
+  }
+  retry_on_failure {
+    max_elapsed_time = "10m"
+  }
+}
+
+// Export logs to Loki's OTLP endpoint; the exporter appends /v1/logs. Loki
+// indexes service_name (and a few other resource attributes) as labels and
+// keeps trace_id and span_id as structured metadata.
+otelcol.exporter.otlphttp "loki" {
+  client {
+    endpoint = "http://oib-loki:3100/otlp"
+  }
   sending_queue {
     queue_size = 1000
   }
