@@ -27,7 +27,23 @@ Containers: `oib-tempo`, `oib-alloy-telemetry`. Volume: `oib-tempo-data`. `oib-t
 
 Each exporter queues in memory and retries for up to 10 minutes while its backend is down; a restart of this Alloy loses the queue.
 
-Set `OTEL_BIND_ADDR=0.0.0.0` only when applications on other hosts need to send data, and protect the endpoints with appropriate network controls. The receivers have no authentication.
+### Guarding against floods and high cardinality
+
+- **Memory limiter.** When the pipeline reaches 75% of the container's 512 MB, Alloy refuses new data with a retryable error (SDKs back off and retry) instead of running out of memory.
+- **Few labels from OTLP metrics.** Prometheus turns only `service.name` and `service.instance.id` into labels (`job`, `instance`); other resource attributes go to the single `target_info` series. Data-point attributes do become labels, which is where cardinality comes from.
+- **`PrometheusSeriesSurge` alert.** Fires when the in-memory series count grows by half (and by at least 20,000) within an hour. Find the metric responsible at `http://localhost:9090/tsdb-status` (highest series count by metric name and label).
+- **Dropping a noisy attribute.** Fix it in the app if you can. Otherwise, delete it in `config/alloy-config.alloy` before it reaches Prometheus, with an `otelcol.processor.attributes` between the batch processor and the Prometheus exporter (an example is in the file's comments), then `make restart-telemetry`.
+- **Loki** has its own limits: OTLP logs index only a fixed set of resource attributes as labels (`service_name` and a few others), the rest are unindexed metadata, and a tenant can have at most 10,000 active streams.
+
+### Exposing OTLP to other hosts
+
+Set `OTEL_BIND_ADDR=0.0.0.0` only when applications on other hosts need to send data. Anyone who can reach the ports can then write traces, metrics and logs, so:
+
+1. **Set a token.** Put `OTEL_AUTH_TOKEN=<random>` in `.env` (`openssl rand -hex 32`), then `make update-telemetry`. The host ports then require `Authorization: Bearer <token>` and answer 401 (HTTP) or `Unauthenticated` (gRPC) without it. In OpenTelemetry SDKs: `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<token>`. `make install`, `make update` and `make update-telemetry` warn when the ports are exposed without a token.
+2. **Firewall the ports** to the hosts that send data (see [production hardening](../docs/production-hardening.md#firewall-rules)).
+3. **Use TLS** through a reverse proxy if the network isn't trusted: the token is sent in clear text otherwise.
+
+Containers on `oib-network` reach a separate receiver (`oib-alloy-telemetry:4317`/`4318`) that needs no token, so `make update` with a new token doesn't break them. The token only guards the published host ports.
 
 ## Features
 
@@ -79,6 +95,7 @@ Edit `config/alloy-config.alloy`:
 | `OTEL_BIND_ADDR` | `127.0.0.1` | OTLP receiver bind address |
 | `OTEL_GRPC_PORT` | `4317` | OTLP gRPC receiver port |
 | `OTEL_HTTP_PORT` | `4318` | OTLP HTTP receiver port |
+| `OTEL_AUTH_TOKEN` | (unset) | Bearer token required on the host OTLP ports when set |
 | `ALLOY_TELEMETRY_PORT` | `12346` | Alloy UI port |
 | `TEMPO_VERSION` | `3.1.1` | Tempo image tag |
 | `ALLOY_VERSION` | `v1.22.0` | Alloy image tag |
@@ -152,7 +169,7 @@ services:
       - OTEL_SERVICE_NAME=my-app
 ```
 
-On Linux this only works with `OTEL_BIND_ADDR=0.0.0.0`: with the default `127.0.0.1`, the OTLP ports are not reachable through the Docker bridge gateway.
+On Linux this only works with `OTEL_BIND_ADDR=0.0.0.0`: with the default `127.0.0.1`, the OTLP ports are not reachable through the Docker bridge gateway. This path goes through the host ports, so it needs the token when `OTEL_AUTH_TOKEN` is set; `oib-alloy-telemetry:4318` on `oib-network` doesn't.
 
 ## Troubleshooting
 

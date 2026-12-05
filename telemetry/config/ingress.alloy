@@ -1,0 +1,18 @@
+// OTLP receiver for the published host ports (OTEL_GRPC_PORT / OTEL_HTTP_PORT),
+// without authentication: OTEL_AUTH_TOKEN is not set. Compose mounts
+// ingress-auth.alloy instead when it is. See alloy-config.alloy.
+otelcol.receiver.otlp "ingress" {
+  grpc {
+    endpoint = "0.0.0.0:14317"
+  }
+
+  http {
+    endpoint = "0.0.0.0:14318"
+  }
+
+  output {
+    traces  = [otelcol.processor.memory_limiter.default.input]
+    metrics = [otelcol.processor.memory_limiter.default.input]
+    logs    = [otelcol.processor.memory_limiter.default.input]
+  }
+}

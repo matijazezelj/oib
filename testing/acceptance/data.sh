@@ -21,9 +21,21 @@ seed_loki() { # RUN
     -d "{\"streams\":[{\"stream\":{\"job\":\"oib-acceptance\",\"run\":\"$1\"},\"values\":[[\"$ns\",\"oib-acceptance-marker $1\"]]}]}"
 }
 
+# POST to the host OTLP port, with the bearer token when OTEL_AUTH_TOKEN is set
+# in .env. Never prints the token.
+otlp_post() { # URL CURL_ARGS...
+  local url=$1 token; shift
+  token=$(sed -n 's/^OTEL_AUTH_TOKEN=//p' "${ROOT:-.}/.env" 2>/dev/null | tail -1)
+  if [ -n "$token" ]; then
+    curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $token" "$url" "$@"
+  else
+    curl -fsS -o /dev/null -X POST "$url" "$@"
+  fi
+}
+
 seed_trace() { # RUN TRACE_ID
   local now span; now=$(date +%s); span=$(hex 16)
-  curl -fsS -o /dev/null -X POST "$OTLP/v1/traces" -H 'Content-Type: application/json' -d "{
+  otlp_post "$OTLP/v1/traces" -H 'Content-Type: application/json' -d "{
     \"resourceSpans\": [{
       \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"oib-acceptance-$1\"}}]},
       \"scopeSpans\": [{\"spans\": [{
@@ -51,7 +63,7 @@ seed_grafana() { # RUN
 
 # OTLP metric and log, sent to the telemetry Alloy like an instrumented app would.
 seed_otlp_metric() { # RUN
-  curl -fsS -o /dev/null -X POST "$OTLP/v1/metrics" -H 'Content-Type: application/json' -d "{
+  otlp_post "$OTLP/v1/metrics" -H 'Content-Type: application/json' -d "{
     \"resourceMetrics\": [{
       \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"oib-acceptance-$1\"}}]},
       \"scopeMetrics\": [{\"metrics\": [{\"name\": \"oib_acceptance_otlp\", \"gauge\": {\"dataPoints\": [
@@ -61,7 +73,7 @@ seed_otlp_metric() { # RUN
   }"
 }
 seed_otlp_log() { # RUN TRACE_ID
-  curl -fsS -o /dev/null -X POST "$OTLP/v1/logs" -H 'Content-Type: application/json' -d "{
+  otlp_post "$OTLP/v1/logs" -H 'Content-Type: application/json' -d "{
     \"resourceLogs\": [{
       \"resource\": {\"attributes\": [{\"key\": \"service.name\", \"value\": {\"stringValue\": \"oib-acceptance-$1\"}}]},
       \"scopeLogs\": [{\"logRecords\": [{

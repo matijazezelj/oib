@@ -1,0 +1,26 @@
+// OTLP receiver for the published host ports (OTEL_GRPC_PORT / OTEL_HTTP_PORT)
+// with bearer-token authentication: senders must send
+// "Authorization: Bearer <OTEL_AUTH_TOKEN>" (OTEL_EXPORTER_OTLP_HEADERS=
+// "Authorization=Bearer%20<token>" in OpenTelemetry SDKs). Requests without it
+// get 401 (HTTP) or Unauthenticated (gRPC). See alloy-config.alloy.
+otelcol.auth.bearer "ingress" {
+  token = sys.env("OTEL_AUTH_TOKEN")
+}
+
+otelcol.receiver.otlp "ingress" {
+  grpc {
+    endpoint = "0.0.0.0:14317"
+    auth     = otelcol.auth.bearer.ingress.handler
+  }
+
+  http {
+    endpoint = "0.0.0.0:14318"
+    auth     = otelcol.auth.bearer.ingress.handler
+  }
+
+  output {
+    traces  = [otelcol.processor.memory_limiter.default.input]
+    metrics = [otelcol.processor.memory_limiter.default.input]
+    logs    = [otelcol.processor.memory_limiter.default.input]
+  }
+}

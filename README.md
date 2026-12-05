@@ -196,6 +196,7 @@ cp .env.example .env
 | `OTEL_BIND_ADDR` | `127.0.0.1` | Bind address for OTLP receivers; use `0.0.0.0` for LAN ingestion |
 | `OTEL_GRPC_PORT` | `4317` | OTLP gRPC receiver |
 | `OTEL_HTTP_PORT` | `4318` | OTLP HTTP receiver |
+| `OTEL_AUTH_TOKEN` | (unset) | When set, the host OTLP ports require `Authorization: Bearer <token>`; set it whenever `OTEL_BIND_ADDR` isn't loopback |
 | `ALLOY_TELEMETRY_PORT` | `12346` | Alloy telemetry UI port (localhost only) |
 | `PROMETHEUS_RETENTION_TIME` | `15d` | Prometheus data retention time |
 | `PROMETHEUS_RETENTION_SIZE` | `5GB` | Prometheus data retention size |
@@ -620,7 +621,7 @@ OIB includes safer defaults for local and self-hosted evaluation:
 - **Non-root users**: Example apps run as non-root users
 - **Docker HEALTHCHECK**: All example Dockerfiles include health checks for container orchestration
 
-No browser-facing or ingestion ports are publicly exposed by default. To accept LAN traffic, explicitly set `BIND_ADDR=0.0.0.0` for Grafana or `OTEL_BIND_ADDR=0.0.0.0` for OTLP, then apply appropriate firewall and TLS controls.
+No browser-facing or ingestion ports are publicly exposed by default. To accept LAN traffic, explicitly set `BIND_ADDR=0.0.0.0` for Grafana or `OTEL_BIND_ADDR=0.0.0.0` for OTLP, then apply appropriate firewall and TLS controls. For OTLP also set `OTEL_AUTH_TOKEN` ([details](telemetry/README.md#exposing-otlp-to-other-hosts)).
 
 > [!IMPORTANT]
 > Automatic Docker log collection reads logs from every running container through the Docker socket, not only containers created by OIB. Container logs can contain credentials, tokens, personal data, or other sensitive values. Review `logging/config/alloy-config.alloy` and your applications' logging practices before enabling OIB on a shared host.

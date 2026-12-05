@@ -191,6 +191,21 @@ groups:
           summary: "Prometheus storage running full"
           description: "Prometheus storage is predicted to fill up within 24 hours."
 
+      # Cardinality guard: in-memory series grew by half within an hour (and by
+      # at least 20k, so a small fresh install doesn't trip it). Usually an app
+      # putting IDs, URLs or timestamps in metric labels, often over OTLP,
+      # which no scrape limit covers. Memory use follows the series count.
+      - alert: PrometheusSeriesSurge
+        expr: |
+          prometheus_tsdb_head_series > 1.5 * (prometheus_tsdb_head_series offset 1h)
+          and prometheus_tsdb_head_series - (prometheus_tsdb_head_series offset 1h) > 20000
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus series count surging"
+          description: "Prometheus holds {{ $value | humanize }} series in memory, over 1.5 times as many as an hour ago. Find the metric responsible at http://localhost:9090/tsdb-status and drop its noisy labels (see the telemetry README)."
+
       # Half the default 10 s scrape timeout: slow targets are flagged before scrapes fail.
       - alert: PrometheusHighScrapeLatency
         expr: avg_over_time(scrape_duration_seconds[5m]) > 5
