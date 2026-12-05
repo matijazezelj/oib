@@ -7,7 +7,7 @@ services:
     env_file:
       - ../.env
     ports:
-      - "127.0.0.1:${PYROSCOPE_PORT:-4040}:4040"
+      - "${PYROSCOPE_BIND_ADDR:-127.0.0.1}:${PYROSCOPE_PORT:-4040}:4040"
     volumes:
       - oib-pyroscope-data:/data
     # Single instance: skip the readiness delays meant for rolling updates in a

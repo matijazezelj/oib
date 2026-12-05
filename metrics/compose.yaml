@@ -12,6 +12,8 @@ services:
       - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./config/rules:/etc/prometheus/rules:ro
       - ./config/scrape:/etc/prometheus/scrape:ro
+      # Targets of optional components, written by make (prometheus-targets)
+      - ./config/targets:/etc/prometheus/targets:ro
       - oib-prometheus-data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'

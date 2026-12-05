@@ -11,12 +11,12 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=oib-alloy-telemetry:4317
       - PYROSCOPE_SERVER_ADDRESS=http://oib-pyroscope:4040
       - PYROSCOPE_ENABLED=${PYROSCOPE_ENABLED:-true}
-      - POSTGRES_HOST=oib-postgres
+      - POSTGRES_HOST=oib-demo-postgres
       - POSTGRES_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:-oib}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-oib_secret}
       - POSTGRES_DB=${POSTGRES_DB:-oib_demo}
-      - REDIS_HOST=oib-redis
+      - REDIS_HOST=oib-demo-redis
       - REDIS_PORT=6379
     ports:
       - "${DEMO_BIND_ADDR:-127.0.0.1}:${DEMO_APP_PORT:-5000}:5000"
@@ -43,10 +43,11 @@ services:
         reservations:
           memory: 64M
 
-  # Include services from the services stack
+  # The demo's own PostgreSQL and Redis, named apart from the shared services
+  # (services/compose.yaml: oib-postgres, oib-redis) so both can be installed.
   postgres:
     image: postgres:16-alpine
-    container_name: oib-postgres
+    container_name: oib-demo-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-oib}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-oib_secret}
@@ -65,7 +66,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: oib-redis
+    container_name: oib-demo-redis
     command: redis-server --appendonly yes
     volumes:
       - oib-redis-data:/data

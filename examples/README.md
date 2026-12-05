@@ -33,19 +33,18 @@ This builds and starts the Flask, Express, Rails, and PHP examples, waits for th
 | Example | Host URL | Container (Loki `container_name`) | `OTEL_SERVICE_NAME` (Tempo) | OTLP | Started by |
 |---------|----------|-----------------------------------|-----------------------------|------|-----------|
 | `demo-app/` | http://localhost:5000 | `oib-demo-app` | `oib-demo-app` | gRPC | `make demo-app` |
-| `python-flask/` | http://localhost:5000 | `example-flask-app` | `example-flask-app` | gRPC | `make demo-examples` |
+| `python-flask/` | http://localhost:3002 | `example-flask-app` | `example-flask-app` | gRPC | `make demo-examples` |
 | `node-express/` | http://localhost:3003 | `example-express-app` | `example-express-app` | gRPC | `make demo-examples` |
 | `ruby-rails/` | http://localhost:3004 | `example-ruby-rails` | `example-rails-app` | HTTP | `make demo-examples` |
 | `php-laravel/` | http://localhost:3005 | `example-php-laravel` | `example-php-app` | HTTP | `make demo-examples` |
 
-Host ports are bound to `DEMO_BIND_ADDR` (default `127.0.0.1`). Only the demo app's port is configurable (`DEMO_APP_PORT`), and the make targets still probe `localhost:5000` regardless. For Rails and PHP the Tempo service name differs from the Loki container name, so search each under its own name.
+Host ports are bound to `DEMO_BIND_ADDR` (default `127.0.0.1`). Only the demo app's port is configurable (`DEMO_APP_PORT`); the make targets use both settings. For Rails and PHP the Tempo service name differs from the Loki container name, so search each under its own name (a span's "Logs for this span" link searches by trace ID, so it works for all of them).
+
+Prometheus scrapes every running example's `/metrics` (job `examples`). The make targets list the running ones in `metrics/config/targets/examples.json`, so a stopped example has no target rather than showing as down; `make demo-examples-stop` stops them all. The demo app's own PostgreSQL and Redis are `oib-demo-postgres` and `oib-demo-redis`, separate from the shared services (`make install-services`), so both can run.
 
 ## Known Limitations
 
-- **Port 5000 clash.** `demo-app` and `python-flask` both publish host port 5000, so `make demo-app` and `make demo-examples` cannot run at the same time; the second fails with "port is already allocated". Stop one first (`make demo-app-stop`, or `docker compose down` in `python-flask/`).
-- **Container name clash with the shared services.** `demo-app` starts its own `oib-postgres` and `oib-redis` containers, with the same names as `services/compose.yaml` (`make install-services`). Only one of the two can run; the other fails with "name already in use". Before `make demo-app`, run `make uninstall-services`, which deletes the shared PostgreSQL and Redis data (`down -v`), or `make stop-services` and then `docker rm oib-postgres oib-redis`, which keeps the volumes. In the other direction, `make demo-app-stop` removes the demo's containers and volumes.
-- **No metrics scraping by default.** Every example exposes `/metrics`, but `metrics/config/prometheus.yml` has no scrape job for them. Add one (see [Expose Prometheus metrics](#2-expose-prometheus-metrics)) before querying app metrics in Prometheus.
-- **PHP metrics do not accumulate.** `php-laravel/bootstrap/metrics.php` keeps counters in `$GLOBALS`, which is reset on every request, so `/metrics` shows only `php_info`, never `http_requests_total` samples. `promphp/prometheus_client_php` is installed but not used.
+- **PHP metrics are a hand-rolled file store.** `php-laravel/bootstrap/metrics.php` keeps its counters in a JSON file in the container's `/tmp`, locked per request, so they accumulate until the container is recreated. `promphp/prometheus_client_php` is installed but not used; use it with Redis or APCu in a real app.
 - **The "Laravel" example is plain PHP.** It is a small router in `public/index.php` served by `php -S` (PHP's single-threaded built-in server), not a Laravel app.
 - **Rails metrics are per worker.** Puma runs 2 workers (`WEB_CONCURRENCY`, default 2) and `prometheus-client` uses its default in-process store, so each scrape sees only one worker's counts. Add `WEB_CONCURRENCY=0` (single mode) to the `environment:` list in `ruby-rails/compose.yaml` for consistent counters.
 - **Hardcoded demo secrets.** `ruby-rails/compose.yaml` sets a fixed `SECRET_KEY_BASE`, and the demo app defaults to the PostgreSQL password `oib_secret`. Do not copy them into anything real.
@@ -105,17 +104,13 @@ scrape_configs:
       - targets: ['host.docker.internal:8080']
 ```
 
-If the app is on `oib-network`, scrape it by container name and container port instead, e.g. for the examples:
+If the app is on `oib-network`, scrape it by container name and container port instead:
 ```yaml
-  - job_name: 'examples'
+  - job_name: 'my-app'
     static_configs:
-      - targets:
-        - 'oib-demo-app:5000'
-        - 'example-flask-app:5000'
-        - 'example-express-app:3000'
-        - 'example-ruby-rails:3000'
-        - 'example-php-laravel:8000'
+      - targets: ['my-app:8080']
 ```
+The bundled `examples` job reads its targets from a file that `make` keeps up to date (`file_sd_configs`); see `metrics/config/targets/README.md`.
 
 Apply with `make restart-metrics`.
 
@@ -174,7 +169,9 @@ make demo-traffic    # 50 rounds of requests across all endpoints
 make demo-app-stop   # stop and remove the containers AND their volumes (docker compose down -v)
 ```
 
-`make demo-traffic` checks `http://localhost:5000/health` first and exits if the app is not running.
+`make demo-traffic` checks the demo app's `/health` first (on `DEMO_BIND_ADDR`:`DEMO_APP_PORT`) and exits if the app is not running.
+
+The demo app's PostgreSQL and Redis (`oib-demo-postgres`, `oib-demo-redis`) publish no host ports; they are reachable from containers on `oib-network`. Its log lines carry `trace_id=<id>`, which Grafana's trace-to-logs link searches for.
 
 **Endpoints:**
 | Endpoint | Description |
@@ -216,7 +213,7 @@ A fully instrumented Flask application demonstrating all three pillars of observ
 ```bash
 cd python-flask
 docker compose --env-file ../../.env up -d
-# App available at http://localhost:5000 (conflicts with the demo app's port)
+# App available at http://localhost:3002
 ```
 
 **Key Files:**
@@ -475,7 +472,7 @@ Values read from the root `.env` (via `make` or `--env-file`):
 | Variable | Default | Used by |
 |----------|---------|---------|
 | `DEMO_BIND_ADDR` | `127.0.0.1` | Host bind address of all five apps |
-| `DEMO_APP_PORT` | `5000` | Demo app host port (the make targets still use 5000) |
+| `DEMO_APP_PORT` | `5000` | Demo app host port |
 | `PYROSCOPE_ENABLED` | `true` | Demo app Pyroscope SDK |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `oib` / `oib_secret` / `oib_demo` | Demo app and its PostgreSQL |
 
@@ -484,9 +481,9 @@ Values read from the root `.env` (via `make` or `--env-file`):
 ```bash
 # Generate traffic to Flask app
 for i in {1..10}; do
-  curl -s http://localhost:5000/
-  curl -s http://localhost:5000/api/data
-  curl -s http://localhost:5000/api/error 2>/dev/null
+  curl -s http://localhost:3002/
+  curl -s http://localhost:3002/api/data
+  curl -s http://localhost:3002/api/error 2>/dev/null
 done
 
 # Generate traffic to Express app

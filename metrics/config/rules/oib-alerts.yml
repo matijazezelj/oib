@@ -158,8 +158,9 @@ groups:
           description: "Container {{ $labels.name }} is using {{ $value | printf \"%.1f\" }}% of its memory limit and may be OOM killed."
 
       # Container restarts
+      # cAdvisor has no restart counter; each restart gives the container a new start time.
       - alert: ContainerRestarting
-        expr: increase(container_restart_count{name!=""}[15m]) > 3
+        expr: changes(container_start_time_seconds{name!=""}[15m]) > 3
         for: 0m
         labels:
           severity: warning
@@ -190,14 +191,15 @@ groups:
           summary: "Prometheus storage running full"
           description: "Prometheus storage is predicted to fill up within 24 hours."
 
+      # Half the default 10 s scrape timeout: slow targets are flagged before scrapes fail.
       - alert: PrometheusHighScrapeLatency
-        expr: prometheus_target_scrape_pool_scrape_duration_seconds_sum / prometheus_target_scrape_pool_scrape_series_added > 0.5
+        expr: avg_over_time(scrape_duration_seconds[5m]) > 5
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "Prometheus scrape latency high"
-          description: "Prometheus scrape latency is unusually high for job {{ $labels.scrape_job }}."
+          description: "Scrapes of {{ $labels.instance }} (job {{ $labels.job }}) take {{ $value | printf \"%.1f\" }} s on average; they fail at 10 s."
 
   # ===========================================
   # Blackbox Probe Alerts

@@ -7,8 +7,8 @@
         logs logs-grafana logs-logging logs-metrics logs-telemetry logs-profiling logs-services \
         install-mcp uninstall-mcp logs-mcp mcp-config test-mcp ask test-ask \
         network health doctor check-ports update update-grafana update-logging update-metrics update-telemetry update-profiling latest \
-        clean ps validate open disk-usage version demo demo-examples demo-app demo-app-stop demo-traffic bootstrap \
-        test-load test-stress test-spike test-api test-backup test-upgrade test-tempo-recovery test-isolation test-restricted \
+        clean ps validate open disk-usage version demo demo-examples demo-examples-stop demo-app demo-app-stop demo-traffic bootstrap prometheus-targets \
+        test-load test-stress test-spike test-api test-backup test-upgrade test-tempo-recovery test-isolation test-rules test-restricted \
         backup backup-prometheus backup-loki backup-tempo backup-grafana backup-pyroscope \
         migrate-grafana-volume migrate-tempo rollback-tempo tempo-guard restore restore-all restore-prometheus restore-loki restore-tempo restore-grafana restore-pyroscope
 
@@ -42,6 +42,17 @@ COMPOSE_MODE_FILES := $(if $(RESTRICTED),$$(test -f compose.restricted.yaml && e
 # Docker compose command - include root .env file for all stacks
 DOCKER_COMPOSE := docker compose --env-file $(CURDIR)/.env $(COMPOSE_MODE_FILES)
 
+# Every stack loads the root .env, so without it Compose fails with a bare
+# "env file not found". Stop early with what to do instead, unless every goal
+# works without one (make install creates it from .env.example).
+ENV_FREE_GOALS := help preflight install bootstrap doctor check-ports ps version disk-usage open clean \
+	status health network mcp-config ask prometheus-targets test-%
+ifeq ($(wildcard $(CURDIR)/.env),)
+ifneq ($(filter-out $(ENV_FREE_GOALS),$(MAKECMDGOALS)),)
+$(error No .env in $(CURDIR). Run 'make install' (it creates one from .env.example), or 'cp .env.example .env' and edit it)
+endif
+endif
+
 BIND_ADDR := $(or $(call env_addr,BIND_ADDR),127.0.0.1)
 GRAFANA_PORT := $(or $(call env_port,GRAFANA_PORT),3000)
 LOKI_PORT := $(or $(call env_port,LOKI_PORT),3100)
@@ -57,6 +68,7 @@ OTEL_GRPC_PORT := $(or $(call env_port,OTEL_GRPC_PORT),4317)
 OTEL_HTTP_PORT := $(or $(call env_port,OTEL_HTTP_PORT),4318)
 ALLOY_TELEMETRY_PORT := $(or $(call env_port,ALLOY_TELEMETRY_PORT),12346)
 PYROSCOPE_PORT := $(or $(call env_port,PYROSCOPE_PORT),4040)
+PYROSCOPE_BIND_ADDR := $(or $(call env_addr,PYROSCOPE_BIND_ADDR),127.0.0.1)
 MCP_PORT := $(or $(call env_port,MCP_PORT),3030)
 
 GRAFANA_CONNECT_HOST := $(if $(filter 0.0.0.0,$(BIND_ADDR)),127.0.0.1,$(BIND_ADDR))
@@ -71,8 +83,18 @@ BLACKBOX_URL := http://127.0.0.1:$(BLACKBOX_PORT)
 TEMPO_URL := http://127.0.0.1:$(TEMPO_HTTP_PORT)
 ALLOY_TELEMETRY_URL := http://127.0.0.1:$(ALLOY_TELEMETRY_PORT)
 OTEL_HTTP_URL := http://$(OTEL_CONNECT_HOST):$(OTEL_HTTP_PORT)
-PYROSCOPE_URL := http://127.0.0.1:$(PYROSCOPE_PORT)
+PYROSCOPE_URL := http://$(if $(filter 0.0.0.0 ::,$(PYROSCOPE_BIND_ADDR)),127.0.0.1,$(PYROSCOPE_BIND_ADDR)):$(PYROSCOPE_PORT)
 MCP_URL := http://127.0.0.1:$(MCP_PORT)
+
+# Demo app and examples (DEMO_BIND_ADDR applies to all of them; only the demo
+# app's port is configurable). A wildcard bind address is reached via loopback.
+POSTGRES_PORT := $(or $(call env_port,POSTGRES_PORT),5432)
+REDIS_PORT := $(or $(call env_port,REDIS_PORT),6379)
+DEMO_BIND_ADDR := $(or $(call env_addr,DEMO_BIND_ADDR),127.0.0.1)
+DEMO_APP_PORT := $(or $(call env_port,DEMO_APP_PORT),5000)
+DEMO_CONNECT_HOST := $(if $(filter 0.0.0.0 ::,$(DEMO_BIND_ADDR)),127.0.0.1,$(DEMO_BIND_ADDR))
+DEMO_APP_URL := http://$(DEMO_CONNECT_HOST):$(DEMO_APP_PORT)
+EXAMPLE_URLS := $(foreach p,3002 3003 3004 3005,http://$(DEMO_CONNECT_HOST):$(p))
 
 CORE_PORTS := $(GRAFANA_PORT) $(LOKI_PORT) $(ALLOY_LOGGING_PORT) $(PROMETHEUS_PORT) \
               $(ALLOY_METRICS_PORT) $(CADVISOR_PORT) $(BLACKBOX_PORT) \
@@ -112,7 +134,7 @@ help: ## Show this help message
 	@grep -E '^(test-load|test-stress|test-spike|test-api):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(CYAN)Acceptance Tests (delete all OIB data):$(RESET)"
-	@grep -E '^(test-backup|test-upgrade|test-tempo-recovery|test-restricted|test-mcp|test-ask|test-isolation):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-22s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^(test-backup|test-upgrade|test-tempo-recovery|test-restricted|test-mcp|test-ask|test-isolation|test-rules):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-22s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(CYAN)Utilities:$(RESET)"
 	@grep -E '^(ask|open|disk-usage|version|demo|demo-app|demo-app-stop|demo-traffic|demo-examples|bootstrap):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-22s$(RESET) %s\n", $$1, $$2}'
@@ -371,6 +393,7 @@ install-metrics: network ## Install metrics stack (Prometheus + Exporters)
 	@echo "$(CYAN)📊 Installing Metrics Stack...$(RESET)"
 	@cd metrics && p=""; if docker inspect oib-pushgateway >/dev/null 2>&1; then p="--profile pushgateway"; fi; $(DOCKER_COMPOSE) $$p up -d --remove-orphans
 	@echo "$(GREEN)✓ Metrics stack installed$(RESET)"
+	@$(MAKE) --no-print-directory prometheus-targets
 
 install-telemetry: network tempo-guard ## Install telemetry stack (Tempo + Alloy)
 	@echo "$(CYAN)🔭 Installing Telemetry Stack...$(RESET)"
@@ -381,6 +404,7 @@ install-profiling: network ## Install profiling stack (Pyroscope) - optional
 	@echo "$(CYAN)🔥 Installing Profiling Stack...$(RESET)"
 	@cd profiling && $(DOCKER_COMPOSE) up -d --remove-orphans
 	@echo "$(GREEN)✓ Profiling stack installed$(RESET)"
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo ""
 	@echo "$(YELLOW)Note: Restart Grafana to enable Pyroscope datasource: make restart-grafana$(RESET)"
 
@@ -463,12 +487,37 @@ install-services: network ## Install shared services (PostgreSQL + Redis) - opti
 	@echo "$(GREEN)✓ Shared services installed$(RESET)"
 	@echo ""
 	@echo "$(CYAN)Available services:$(RESET)"
-	@echo "  PostgreSQL: $(YELLOW)localhost:5432$(RESET) (user: oib, db: oib_demo)"
-	@echo "  Redis:      $(YELLOW)localhost:6379$(RESET)"
+	@echo "  PostgreSQL: $(YELLOW)localhost:$(POSTGRES_PORT)$(RESET) (user: oib, db: oib_demo)"
+	@echo "  Redis:      $(YELLOW)localhost:$(REDIS_PORT)$(RESET)"
+
+# ==================== Prometheus targets of optional components ====================
+
+# Prometheus discovers these from metrics/config/targets/*.json (file_sd_configs).
+# Pyroscope is listed while its container exists (stopped = down, and it alerts);
+# the demo app and examples only while they run. Each file is replaced atomically.
+EXAMPLE_TARGETS := oib-demo-app:5000 example-flask-app:5000 example-express-app:3000 example-ruby-rails:3000 example-php-laravel:8000
+prometheus-targets:
+	@d=metrics/config/targets; mkdir -p $$d; \
+	write() { if [ -n "$$2" ]; then printf '[{"targets":[%s]}]\n' "$$2" >"$$d/.$$1.tmp" && mv -f "$$d/.$$1.tmp" "$$d/$$1"; else rm -f "$$d/$$1"; fi; }; \
+	p=""; if docker inspect oib-pyroscope >/dev/null 2>&1; then p='"http://oib-pyroscope:4040/ready"'; fi; write pyroscope.json "$$p"; \
+	t=""; for c in $(EXAMPLE_TARGETS); do \
+		if [ -n "$$(docker ps -q -f name=^$${c%:*}$$ -f status=running)" ]; then t="$$t$${t:+,}\"$$c\""; fi; \
+	done; write examples.json "$$t"
 
 # ==================== Start ====================
 
-start: start-logging start-metrics start-telemetry start-grafana ## Start all stacks
+# Optional stacks (profiling, shared services, MCP endpoint) are included in the
+# umbrella targets below once installed, i.e. while their containers exist.
+# $(optional_stacks) prints the installed ones as directory names; a stack is
+# installed while any container of its Compose project (oib-<dir>) exists.
+optional_stacks = for d in profiling services mcp; do \
+	[ -n "$$(docker ps -aq --filter label=com.docker.compose.project=oib-$$d)" ] && echo $$d; done; true
+# $(call each_optional,<compose args>): run docker compose <args> in each installed optional stack
+each_optional = for stack in $$($(optional_stacks)); do (cd $$stack && $(DOCKER_COMPOSE) $(1)) || exit 1; done
+
+start: start-logging start-metrics start-telemetry start-grafana ## Start all stacks (and installed optional ones)
+	@$(call each_optional,start)
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo "$(GREEN)✓ All stacks started$(RESET)"
 
 start-grafana: ## Start Grafana
@@ -491,7 +540,9 @@ start-services: ## Start shared services (PostgreSQL + Redis)
 
 # ==================== Stop ====================
 
-stop: stop-grafana stop-logging stop-metrics stop-telemetry ## Stop all stacks
+stop: stop-grafana stop-logging stop-metrics stop-telemetry ## Stop all stacks (and installed optional ones)
+	@$(call each_optional,stop)
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo "$(GREEN)✓ All stacks stopped$(RESET)"
 
 stop-grafana: ## Stop Grafana
@@ -514,7 +565,9 @@ stop-services: ## Stop shared services (PostgreSQL + Redis)
 
 # ==================== Restart ====================
 
-restart: restart-logging restart-metrics restart-telemetry restart-grafana ## Restart all stacks
+restart: restart-logging restart-metrics restart-telemetry restart-grafana ## Restart all stacks (and installed optional ones)
+	@$(call each_optional,restart)
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo "$(GREEN)✓ All stacks restarted$(RESET)"
 
 restart-grafana: ## Restart Grafana
@@ -543,17 +596,23 @@ check_volume_removed = if docker volume inspect $(1) >/dev/null 2>&1; then \
 	docker ps -a --filter volume=$(1) --format '    {{.Names}} ({{.Image}}, {{.Status}})'; \
 	echo "  Remove those containers (docker rm -f <name>) and run the uninstall again."; exit 1; fi
 
-uninstall: ## Remove all stacks and volumes (with confirmation)
-	@echo "$(RED)$(BOLD)⚠️  WARNING: This will delete ALL data (logs, metrics, traces)!$(RESET)"
+uninstall: ## Remove all stacks and volumes (with confirmation; shared services are kept)
+	@echo "$(RED)$(BOLD)⚠️  WARNING: This will delete ALL data (logs, metrics, traces, profiles)!$(RESET)"
+	@if [ -n "$$(docker ps -aq --filter label=com.docker.compose.project=oib-services)" ]; then \
+		echo "  The shared services (PostgreSQL, Redis) hold your apps' data and are kept: make uninstall-services"; fi
 	@echo ""
 	@$(call confirm,Are you sure you want to uninstall?)
 	@$(MAKE) --no-print-directory uninstall-grafana
 	@$(MAKE) --no-print-directory uninstall-logging
 	@$(MAKE) --no-print-directory uninstall-metrics
 	@$(MAKE) --no-print-directory uninstall-telemetry
+	@if docker inspect oib-pyroscope >/dev/null 2>&1 || docker volume inspect oib-pyroscope-data >/dev/null 2>&1; then $(MAKE) --no-print-directory uninstall-profiling; fi
 	@if docker inspect oib-mcp-grafana >/dev/null 2>&1; then $(MAKE) --no-print-directory uninstall-mcp; fi
-	@docker network rm oib-network 2>/dev/null || true
-	@echo "$(GREEN)✓ All stacks removed$(RESET)"
+	@if docker network rm oib-network >/dev/null 2>&1 || ! docker network inspect oib-network >/dev/null 2>&1; then \
+		echo "$(GREEN)✓ All stacks removed$(RESET)"; \
+	else \
+		echo "$(GREEN)✓ All stacks removed$(RESET); oib-network is kept, still used by: $$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' oib-network)"; \
+	fi
 
 uninstall-grafana: ## Remove Grafana and volumes
 	@echo "$(YELLOW)Removing Grafana...$(RESET)"
@@ -584,6 +643,7 @@ uninstall-profiling: ## Remove profiling stack and volumes
 	@cd profiling && $(DOCKER_COMPOSE) --profile '*' down -v --remove-orphans --timeout 2
 	@$(call check_volume_removed,oib-pyroscope-data)
 	@echo "$(GREEN)✓ Profiling stack removed$(RESET)"
+	@$(MAKE) --no-print-directory prometheus-targets
 
 uninstall-services: ## Remove shared services and volumes (PostgreSQL + Redis)
 	@echo "$(YELLOW)Removing shared services...$(RESET)"
@@ -692,6 +752,7 @@ info: ## Show integration endpoints for all stacks
 	@$(MAKE) --no-print-directory info-logging
 	@$(MAKE) --no-print-directory info-metrics
 	@$(MAKE) --no-print-directory info-telemetry
+	@for stack in $$($(optional_stacks)); do [ $$stack = mcp ] || $(MAKE) --no-print-directory info-$$stack; done
 
 info-grafana: ## Show Grafana info
 	@echo ""
@@ -782,14 +843,14 @@ info-services: ## Show shared services info (PostgreSQL + Redis)
 	@echo "$(BOLD)────────────────────────────────────────$(RESET)"
 	@echo ""
 	@echo "$(GREEN)PostgreSQL:$(RESET)"
-	@echo "  Host:     $(YELLOW)localhost:5432$(RESET) (from host)"
+	@echo "  Host:     $(YELLOW)localhost:$(POSTGRES_PORT)$(RESET) (from host)"
 	@echo "            $(YELLOW)oib-postgres:5432$(RESET) (from containers)"
 	@echo "  User:     $(CYAN)oib$(RESET)"
 	@echo "  Password: $(CYAN)See .env (POSTGRES_PASSWORD)$(RESET)"
 	@echo "  Database: $(CYAN)oib_demo$(RESET)"
 	@echo ""
 	@echo "$(GREEN)Redis:$(RESET)"
-	@echo "  Host:     $(YELLOW)localhost:6379$(RESET) (from host)"
+	@echo "  Host:     $(YELLOW)localhost:$(REDIS_PORT)$(RESET) (from host)"
 	@echo "            $(YELLOW)oib-redis:6379$(RESET) (from containers)"
 	@echo ""
 	@echo "$(GREEN)Connection strings:$(RESET)"
@@ -804,7 +865,7 @@ info-services: ## Show shared services info (PostgreSQL + Redis)
 logs: ## Tail logs from all stacks
 	@echo "$(CYAN)Tailing all stack logs (Ctrl+C to stop)...$(RESET)"
 	@pids=""; trap 'kill $$pids 2>/dev/null' INT TERM; \
-	for stack in grafana logging metrics telemetry; do \
+	for stack in grafana logging metrics telemetry $$($(optional_stacks)); do \
 		(cd $$stack && exec $(DOCKER_COMPOSE) logs -f) & pids="$$pids $$!"; \
 	done; \
 	wait
@@ -1011,7 +1072,7 @@ validate: ## Validate configuration files
 
 # ==================== Maintenance ====================
 
-update: tempo-guard ## Pull pinned images and recreate the core stacks
+update: tempo-guard ## Pull pinned images and recreate all installed stacks
 	@echo "$(CYAN)Pulling latest images...$(RESET)"
 	@cd grafana && $(DOCKER_COMPOSE) pull
 	@cd logging && $(DOCKER_COMPOSE) pull
@@ -1024,6 +1085,9 @@ update: tempo-guard ## Pull pinned images and recreate the core stacks
 	@cd telemetry && $(DOCKER_COMPOSE) up -d --remove-orphans
 	@$(MAKE) --no-print-directory migrate-grafana-volume
 	@cd grafana && $(DOCKER_COMPOSE) up -d --remove-orphans
+	@$(call each_optional,pull)
+	@$(call each_optional,up -d --remove-orphans)
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo ""
 	@echo "$(GREEN)✓ All stacks updated$(RESET)"
 
@@ -1236,9 +1300,10 @@ demo-examples: ## Run example apps and generate traffic for all languages
 		cd $$dir && $(DOCKER_COMPOSE) up -d; \
 		cd - >/dev/null; \
 	done
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo ""
 	@echo "$(CYAN)Waiting for apps to be ready...$(RESET)"
-	@for url in http://localhost:5000/health http://localhost:3003/health http://localhost:3004/health http://localhost:3005/health; do \
+	@for url in $(addsuffix /health,$(EXAMPLE_URLS)); do \
 		ok=false; \
 		for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do \
 			if curl -sf $$url >/dev/null 2>&1; then ok=true; break; fi; \
@@ -1253,18 +1318,11 @@ demo-examples: ## Run example apps and generate traffic for all languages
 	@echo ""
 	@echo "$(CYAN)Generating traffic...$(RESET)"
 	@for i in 1 2 3 4 5 6 7 8 9 10; do \
-		curl -s http://localhost:5000/ >/dev/null; \
-		curl -s http://localhost:5000/api/data >/dev/null; \
-		curl -s http://localhost:5000/api/error >/dev/null 2>&1 || true; \
-		curl -s http://localhost:3003/ >/dev/null; \
-		curl -s http://localhost:3003/api/data >/dev/null; \
-		curl -s http://localhost:3003/api/error >/dev/null 2>&1 || true; \
-		curl -s http://localhost:3004/ >/dev/null; \
-		curl -s http://localhost:3004/api/data >/dev/null; \
-		curl -s http://localhost:3004/api/error >/dev/null 2>&1 || true; \
-		curl -s http://localhost:3005/ >/dev/null; \
-		curl -s http://localhost:3005/api/data >/dev/null; \
-		curl -s http://localhost:3005/api/error >/dev/null 2>&1 || true; \
+		for url in $(EXAMPLE_URLS); do \
+			curl -s $$url/ >/dev/null; \
+			curl -s $$url/api/data >/dev/null; \
+			curl -s $$url/api/error >/dev/null 2>&1 || true; \
+		done; \
 	done
 	@echo ""
 	@echo "$(GREEN)$(BOLD)Example traffic generated!$(RESET) Explore in Grafana:"
@@ -1280,18 +1338,19 @@ demo-app: ## Start demo app with PostgreSQL & Redis (realistic traces)
 	@echo ""
 	@echo "$(CYAN)Waiting for services...$(RESET)"
 	@for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do \
-		if curl -sf http://localhost:5000/health >/dev/null 2>&1; then \
+		if curl -sf $(DEMO_APP_URL)/health >/dev/null 2>&1; then \
 			echo "  $(GREEN)✓$(RESET) Demo app is ready!"; \
 			break; \
 		fi; \
 		sleep 1; \
 	done
 	@echo ""
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo "$(GREEN)$(BOLD)Demo App Started!$(RESET)"
 	@echo ""
-	@echo "  $(CYAN)App URL:$(RESET)      http://localhost:5000"
-	@echo "  $(CYAN)PostgreSQL:$(RESET)   localhost:5432 (oib/oib_secret)"
-	@echo "  $(CYAN)Redis:$(RESET)        localhost:6379"
+	@echo "  $(CYAN)App URL:$(RESET)      $(DEMO_APP_URL)"
+	@echo "  $(CYAN)PostgreSQL:$(RESET)   oib-demo-postgres:5432 (from containers on oib-network; no host port)"
+	@echo "  $(CYAN)Redis:$(RESET)        oib-demo-redis:6379 (from containers on oib-network; no host port)"
 	@echo ""
 	@echo "$(CYAN)API Endpoints:$(RESET)"
 	@echo "  GET  /           - API documentation"
@@ -1311,13 +1370,21 @@ demo-app: ## Start demo app with PostgreSQL & Redis (realistic traces)
 demo-app-stop: ## Stop demo app and clean up
 	@echo "$(CYAN)Stopping Demo App...$(RESET)"
 	@cd examples/demo-app && $(DOCKER_COMPOSE) --profile '*' down -v --remove-orphans --timeout 2
+	@$(MAKE) --no-print-directory prometheus-targets
 	@echo "$(GREEN)✓$(RESET) Demo app stopped"
+
+demo-examples-stop: ## Stop and remove the example apps
+	@for dir in examples/python-flask examples/node-express examples/ruby-rails examples/php-laravel; do \
+		(cd $$dir && $(DOCKER_COMPOSE) down -v --remove-orphans --timeout 2) || exit 1; \
+	done
+	@$(MAKE) --no-print-directory prometheus-targets
+	@echo "$(GREEN)✓$(RESET) Example apps stopped"
 
 demo-traffic: ## Generate traffic to demo app for realistic traces
 	@echo ""
 	@echo "$(BOLD)🔥 Generating Demo Traffic...$(RESET)"
 	@echo ""
-	@if ! curl -sf http://localhost:5000/health >/dev/null 2>&1; then \
+	@if ! curl -sf $(DEMO_APP_URL)/health >/dev/null 2>&1; then \
 		echo "$(RED)✗$(RESET) Demo app not running. Start with: make demo-app"; \
 		exit 1; \
 	fi
@@ -1328,19 +1395,19 @@ demo-traffic: ## Generate traffic to demo app for realistic traces
 		USER_ID=$$(( ($$i % 3) + 1 )); \
 		ITEM_ID=$$(( ($$i % 5) + 1 )); \
 		ITEM_ID2=$$(( (($$i + 2) % 5) + 1 )); \
-		curl -s http://localhost:5000/ >/dev/null; \
-		curl -s http://localhost:5000/health >/dev/null; \
-		curl -s http://localhost:5000/users >/dev/null; \
-		curl -s "http://localhost:5000/users/$$USER_ID" >/dev/null; \
-		curl -s http://localhost:5000/items >/dev/null; \
-		curl -s "http://localhost:5000/items/$$ITEM_ID" >/dev/null; \
+		curl -s $(DEMO_APP_URL)/ >/dev/null; \
+		curl -s $(DEMO_APP_URL)/health >/dev/null; \
+		curl -s $(DEMO_APP_URL)/users >/dev/null; \
+		curl -s "$(DEMO_APP_URL)/users/$$USER_ID" >/dev/null; \
+		curl -s $(DEMO_APP_URL)/items >/dev/null; \
+		curl -s "$(DEMO_APP_URL)/items/$$ITEM_ID" >/dev/null; \
 		curl -s -X POST -H "Content-Type: application/json" \
 			-d "{\"user_id\": $$USER_ID, \"item_ids\": [$$ITEM_ID, $$ITEM_ID2]}" \
-			http://localhost:5000/orders >/dev/null; \
-		curl -s http://localhost:5000/orders >/dev/null; \
-		curl -s http://localhost:5000/slow >/dev/null; \
+			$(DEMO_APP_URL)/orders >/dev/null; \
+		curl -s $(DEMO_APP_URL)/orders >/dev/null; \
+		curl -s $(DEMO_APP_URL)/slow >/dev/null; \
 		if [ $$(( $$i % 10 )) -eq 0 ]; then \
-			curl -s http://localhost:5000/error >/dev/null 2>&1 || true; \
+			curl -s $(DEMO_APP_URL)/error >/dev/null 2>&1 || true; \
 		fi; \
 		sleep 0.1; \
 	done
@@ -1422,6 +1489,11 @@ test-mcp: ## MCP endpoint: read-only, authenticated, answers from OIB data (ISOL
 
 test-ask: ## make ask through hib against a staged Redis outage (local only: needs hib and a logged-in Claude)
 	@testing/acceptance/ask-hib.sh
+
+test-rules: ## Check the Prometheus config and unit-test the alert rules with promtool (needs Docker)
+	@img=prom/prometheus:$(or $(call env_addr,PROMETHEUS_VERSION),v3.16.0); \
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/metrics/config:/etc/prometheus:ro" $$img check config --syntax-only /etc/prometheus/prometheus.yml && \
+	docker run --rm --entrypoint promtool -v "$(CURDIR):/w:ro" -w /w/testing/rules $$img test rules oib-alerts.test.yml
 
 test-isolation: ## Self-test of ISOLATED=1: concurrent, interrupted and killed runs clean up
 	@testing/acceptance/isolation-selftest.sh

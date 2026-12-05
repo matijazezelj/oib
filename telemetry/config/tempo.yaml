@@ -45,7 +45,10 @@ metrics_generator:
       source: tempo
   storage:
     path: /var/tempo/generator/wal
-    remote_write: []
+    # Service graph and span metrics (traces_service_graph_*, traces_spanmetrics_*)
+    # go to Prometheus, which feeds Grafana's Service Graph view.
+    remote_write:
+      - url: http://oib-prometheus:9090/api/v1/write
 
 overrides:
   defaults:

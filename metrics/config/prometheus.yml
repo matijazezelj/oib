@@ -44,6 +44,13 @@ scrape_configs:
   #   static_configs:
   #     - targets: ['pushgateway:9091']
 
+  # Bundled demo app and examples (make demo-app, make demo-examples).
+  # config/targets/examples.json is written by make and lists only the ones
+  # that are running, so stopped examples are not reported as down.
+  - job_name: 'examples'
+    file_sd_configs:
+      - files: ['/etc/prometheus/targets/examples.json']
+
   # ============================================
   # ADD YOUR CUSTOM SCRAPE TARGETS BELOW
   # ============================================
@@ -86,6 +93,23 @@ scrape_configs:
         - http://oib-loki:3100/ready
         - http://oib-tempo:3200/ready
         # - https://your-external-service.com/health
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # Pyroscope (optional profiling stack). config/targets/pyroscope.json is
+  # written by make while the stack is installed, so a stopped Pyroscope
+  # alerts and an uninstalled one doesn't.
+  - job_name: 'blackbox-pyroscope'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    file_sd_configs:
+      - files: ['/etc/prometheus/targets/pyroscope.json']
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
