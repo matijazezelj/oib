@@ -63,14 +63,10 @@ backup_failure_checks
 phase "Backup (while data is being written)"
 write_load_start "$WORK/load"
 sleep 5
+# Docker's own pause events say when each component was frozen: the cutoff for
+# which writes its archive must hold.
 pause_events_start "$WORK/pause-events"
-# Record when each component's backup starts ("<unix-ms> <component>").
-make --no-print-directory backup BACKUP_DIR="$WORK/backups" TIMESTAMP="$STAMP" 2>&1 \
-  | while IFS= read -r line; do
-      printf '%s\n' "$line"
-      c=$(printf '%s' "$line" | sed -n 's/.*Backing up \([a-z]*\)\.\.\..*/\1/p')
-      if [ -n "$c" ]; then echo "$(date +%s%3N) $c" >>"$WORK/backup-starts"; fi
-    done
+make --no-print-directory backup BACKUP_DIR="$WORK/backups" TIMESTAMP="$STAMP" 2>&1
 write_load_stop
 pause_events_stop
 log "load written during the backup: $(grep -c ' log ' "$WORK/load") log lines, $(grep -c ' trace ' "$WORK/load") traces"
@@ -102,12 +98,17 @@ wait_ready with-profiling
 check restore-clean-recovery 1 no_recovery_errors "$RESTORE_SINCE"
 [ -s "$WORK/recovery-errors.txt" ] && cat "$WORK/recovery-errors.txt"
 if [ -s "$WORK/recovery-notes.txt" ]; then log "self-healing recovery messages (not failures):"; cat "$WORK/recovery-notes.txt"; fi
-# Writes acknowledged before a component's backup started must be in its archive.
+# Writes acknowledged before a component was frozen must be in its archive.
 # Loki acknowledges a push once it is in its WAL; spans travel through Alloy's
-# batch processor first, so traces get a 10 s allowance.
-started() { awk -v c="$1" '$2 == c { print $1; exit }' "$WORK/backup-starts"; }
-check loki-load-before-backup   60 load_logs_present   "$WORK/load" "$(started loki)"
-check tempo-load-before-backup  60 load_traces_present "$WORK/load" "$(( $(started tempo) - 10000 ))"
+# batch processor first, so traces get a 10 s allowance. A write in flight
+# during the freeze is acknowledged after it and rightly not in the archive.
+# (The cutoff used to be when a pipe reader saw make print "Backing up loki...";
+# that reader lagged, so it sometimes fell after the freeze and counted those
+# in-flight writes as lost.)
+LOKI_PAUSED=$(paused_at loki "$WORK/pause-events") || die "no pause event recorded for oib-loki"
+TEMPO_PAUSED=$(paused_at tempo "$WORK/pause-events") || die "no pause event recorded for oib-tempo"
+check loki-load-before-backup   60 load_logs_present   "$WORK/load" "$LOKI_PAUSED"
+check tempo-load-before-backup  60 load_traces_present "$WORK/load" "$(( TEMPO_PAUSED - 10000 ))"
 if [ -s "$WORK/load-missing.logs" ]; then
   load_report
   loki_loss_diagnose "$WORK/backups/loki_$STAMP.tar.gz" "$WORK/load" "$WORK/pause-events"

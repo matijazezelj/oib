@@ -216,6 +216,12 @@ pause_events_start() { # FILE
     --format '{{.TimeNano}} {{.Action}} {{.Actor.Attributes.name}}' >"$1" 2>/dev/null &
   EVENTS_PID=$!
 }
+# paused_at COMPONENT EVENTS: unix ms when oib-COMPONENT was first paused
+paused_at() { # COMPONENT EVENTS
+  local t
+  t=$(awk -v c="oib-$1" '$2 == "pause" && $3 == c { print int($1 / 1000000); exit }' "$2")
+  [ -n "$t" ] && echo "$t"
+}
 pause_events_stop() { sleep 1; kill "$EVENTS_PID" 2>/dev/null; wait "$EVENTS_PID" 2>/dev/null || true; }
 
 # After loki-load-before-backup failed: where were the missing lines lost?
@@ -245,7 +251,7 @@ loki_loss_diagnose() { # ARCHIVE LOADFILE EVENTS
     while read -r n; do
       ack=$(awk -v n="$n" '$2 == "log" && $3 == n { print $1; exit }' "$load")
       hits=$(grep -rlaF "load $n $LOAD_RUN" "$dir" 2>/dev/null | sed "s|^$dir/||" | tr '\n' ' ' || true)
-      echo "missing load $n: acknowledged $(( ack - pause )) ms from the pause (negative: before it); in archive: ${hits:-no}"
+      echo "missing load $n: acknowledged $(( pause - ack )) ms before the pause; in archive: ${hits:-no}"
     done <"$WORK/load-missing.logs"
     # Control: the last line that was restored, which should be in the WAL too.
     last=$(awk -v p="$pause" '$2 == "log" && $1 < p { print $3 }' "$load" | grep -vxFf "$WORK/load-missing.logs" | tail -1 || true)
