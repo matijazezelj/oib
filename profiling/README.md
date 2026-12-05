@@ -51,7 +51,6 @@ Pyroscope is an optional stack, so the all-stack targets leave it alone:
 ## Limitations
 
 - **Host-only port by default.** Pyroscope is published on `127.0.0.1:4040`. Set `PYROSCOPE_BIND_ADDR=0.0.0.0` in `.env` (then `make update-profiling`) for SDKs on other hosts, and firewall the port: Pyroscope has no authentication. Containers can always use `http://oib-pyroscope:4040` on `oib-network` (see [Docker Compose Integration](#docker-compose-integration)).
-- **Credentials in the environment.** Like the core stacks, the container loads the whole root `.env` (`env_file`), so `GRAFANA_ADMIN_PASSWORD` and the other values are visible through `docker inspect oib-pyroscope`.
 - **Only the demo app sends profiles.** `make demo-app` profiles `oib-demo-app` (set `PYROSCOPE_ENABLED=false` in `.env` to turn that off). The other examples in `examples/` have no Pyroscope SDK.
 
 ## Environment Variables

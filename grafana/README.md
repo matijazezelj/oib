@@ -39,7 +39,7 @@ GRAFANA_ADMIN_PASSWORD=your-secure-password
 
 `GRAFANA_ADMIN_PASSWORD` has no default: `make install` refuses to run while it is empty or starts with `CHANGE_ME`, and Compose refuses to start Grafana while it is unset. Self sign-up is disabled (`GF_USERS_ALLOW_SIGN_UP=false`).
 
-The container also loads the whole root `.env` through `env_file`, so any `GF_*` variable you put there reaches Grafana. Every other variable in `.env` (including `POSTGRES_PASSWORD`) ends up in the container environment too, visible through `docker inspect`.
+Any `GF_*` variable you put in `.env` reaches Grafana: `make` copies those lines alone into `grafana/.env.gf` (mode 600, gitignored) before it starts the container, so run `make update-grafana` after changing them. The rest of `.env`, such as `POSTGRES_PASSWORD`, stays out of the container.
 
 ### Provisioning
 - **Datasources**: `provisioning/datasources/datasources.yml`

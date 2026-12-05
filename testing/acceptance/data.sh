@@ -408,6 +408,25 @@ verify_absent() {
 }
 
 # verify_functional [with-profiling]: the running stack works end to end
+# The root .env's secrets reach only the containers that use them: the Grafana
+# admin password only Grafana, the PostgreSQL password only PostgreSQL and the
+# demo app. Other containers get named variables, not the whole file.
+secrets_only_where_needed() {
+  local c env gpw ppw bad=0
+  gpw=$(env_get GRAFANA_ADMIN_PASSWORD '')
+  ppw=$(env_get POSTGRES_PASSWORD oib_secret)
+  for c in $(docker ps -a --format '{{.Names}}' | grep -E '^oib-'); do
+    env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c")
+    if [ -n "$gpw" ] && [ "$c" != oib-grafana ] && printf '%s\n' "$env" | grep -qF -- "=$gpw"; then
+      echo "$c has the Grafana admin password in its environment"; bad=1
+    fi
+    case $c in oib-postgres|oib-demo-postgres|oib-demo-app) ;; *)
+      if printf '%s\n' "$env" | grep -qF -- "=$ppw"; then echo "$c has the PostgreSQL password in its environment"; bad=1; fi ;;
+    esac
+  done
+  return $bad
+}
+
 verify_functional() {
   local prof=${1:-} t=${VERIFY_TIMEOUT:-120} run trace
   check datasources-healthy    "$t" datasources_healthy "$prof"
@@ -417,6 +436,7 @@ verify_functional() {
   check host-metrics-flowing   "$t" host_metrics_flowing
   check container-logs-flowing "$t" container_logs_flowing
   check containers-current     30   containers_current
+  check secrets-only-where-needed 1 secrets_only_where_needed
   run=$(hex 8); trace=$(hex 32)
   seed_loki "$run" || true
   seed_trace "$run" "$trace" || true

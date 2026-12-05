@@ -4,8 +4,11 @@ services:
   loki:
     image: grafana/loki:${LOKI_VERSION:-3.7.10}
     container_name: oib-loki
-    env_file:
-      - ../.env
+    # Only what the container needs, not the whole root .env (which holds
+    # GRAFANA_ADMIN_PASSWORD and POSTGRES_PASSWORD); Compose still reads .env
+    # to fill in the ${...} values in this file.
+    environment:
+      - TZ=${TZ:-UTC}
     ports:
       - "127.0.0.1:${LOKI_PORT:-3100}:3100"
     volumes:
