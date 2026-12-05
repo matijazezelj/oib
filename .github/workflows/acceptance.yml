@@ -41,6 +41,17 @@ jobs:
 
       - name: Backup / restore round trip
         run: make test-backup
+        env:
+          OIB_TEST_ARTIFACTS: ${{ runner.temp }}/backup-test
+
+      - name: Keep the test's work files on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-test-work
+          path: ${{ runner.temp }}/backup-test
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Container logs on failure
         if: failure()
