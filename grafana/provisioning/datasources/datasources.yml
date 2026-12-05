@@ -38,15 +38,17 @@ datasources:
         datasourceUid: prometheus
       nodeGraph:
         enabled: true
-      # Logs for a span: every log line in the span's time window that contains
-      # its trace ID. Searches all streams rather than mapping service.name to a
-      # Loki label, which only matched when the service and container names agreed.
+      # Logs for a span: every log in the span's time window that carries its
+      # trace ID, either as trace_id metadata (OTLP logs) or in the line text
+      # (apps that print it). Searches all streams rather than mapping
+      # service.name to a Loki label, which only matched when the service and
+      # container names agreed. ($$ is a literal $ in provisioning files.)
       tracesToLogsV2:
         datasourceUid: loki
         spanStartTimeShift: '-5m'
         spanEndTimeShift: '5m'
         customQuery: true
-        query: '{service_name=~".+"} |= "$${__trace.traceId}"'
+        query: '{service_name=~".+"} | label_format oib_line=`{{ __line__ }}` | trace_id="$${__trace.traceId}" or oib_line=~".*$${__trace.traceId}.*" | drop oib_line'
       tracesToMetrics:
         datasourceUid: prometheus
       tracesToProfiles:

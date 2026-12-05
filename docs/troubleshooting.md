@@ -407,7 +407,5 @@ If you're still stuck:
 
 Behaviour of the current code that users hit and that is not fixed yet:
 
-- **OTLP is traces only.** The telemetry Alloy has no metrics or logs output, so OTLP metrics and logs sent to 4317/4318 are dropped. Send metrics to Prometheus and logs to stdout (collected by the logging stack). See [telemetry/README.md](../telemetry/README.md#limitations).
 - **Every core container gets the whole `.env`.** The stacks load the root `.env` with `env_file`, so `GRAFANA_ADMIN_PASSWORD` is in the environment of Loki, Prometheus, Tempo and Pyroscope too, readable with `docker inspect`.
-- **Trace-to-logs needs trace IDs in your log lines.** "Logs for this span" searches Loki for the trace ID. The demo app, Flask, Express and Rails examples log it; the PHP example doesn't, and neither will an app that doesn't put it in its logs.
 - **The shared services stay on `make uninstall`.** PostgreSQL and Redis hold your apps' data, so `make uninstall` keeps them (and `oib-network`, which they use); remove them with `make uninstall-services`.

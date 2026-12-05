@@ -1,6 +1,6 @@
 # Telemetry Stack
 
-Distributed tracing using Grafana Tempo and Alloy.
+OpenTelemetry ingestion with Grafana Alloy, and trace storage in Tempo. OTLP traces go to Tempo, OTLP metrics to Prometheus and OTLP logs to Loki.
 
 ## Components
 
@@ -8,34 +8,38 @@ Distributed tracing using Grafana Tempo and Alloy.
 |---------|------|-------------|
 | **Tempo** | 3200 (localhost) | Trace storage and querying |
 | **Tempo gRPC** | 9095 (localhost) | Tempo's internal gRPC API; not an OTLP port, do not send traces here |
-| **Alloy** | 12346 (localhost) | OTLP receiver and processor (UI at `/`) |
+| **Alloy** | 12346 (localhost) | OTLP receiver; routes traces, metrics and logs (UI at `/`) |
 
 Containers: `oib-tempo`, `oib-alloy-telemetry`. Volume: `oib-tempo-data`. `oib-tempo` loads the whole root `.env` (`env_file`), so its values, including `GRAFANA_ADMIN_PASSWORD`, are visible through `docker inspect oib-tempo`.
 
-**Trace ingestion ports** (`OTEL_BIND_ADDR`, default `127.0.0.1`), served by `oib-alloy-telemetry`:
+**OTLP ingestion ports** (`OTEL_BIND_ADDR`, default `127.0.0.1`), served by `oib-alloy-telemetry`:
 
 | Protocol | Port | Description |
 |----------|------|-------------|
-| OTLP gRPC | 4317 | gRPC trace receiver |
-| OTLP HTTP | 4318 | HTTP trace receiver (`/v1/traces`) |
+| OTLP gRPC | 4317 | Traces, metrics and logs |
+| OTLP HTTP | 4318 | `/v1/traces`, `/v1/metrics`, `/v1/logs` |
 
-Set `OTEL_BIND_ADDR=0.0.0.0` only when applications on other hosts need to send traces, and protect the endpoints with appropriate network controls. The receivers have no authentication.
+| Signal | Stored in | How |
+|--------|-----------|-----|
+| Traces | Tempo | OTLP gRPC to `oib-tempo:4317` |
+| Metrics | Prometheus | Prometheus's OTLP receiver (`/api/v1/otlp`); `service.name` becomes the `job` label, other resource attributes go to `target_info` |
+| Logs | Loki | Loki's OTLP endpoint (`/otlp`); `service_name` and a few other resource attributes become labels, `trace_id`/`span_id` structured metadata |
+
+Each exporter queues in memory and retries for up to 10 minutes while its backend is down; a restart of this Alloy loses the queue.
+
+Set `OTEL_BIND_ADDR=0.0.0.0` only when applications on other hosts need to send data, and protect the endpoints with appropriate network controls. The receivers have no authentication.
 
 ## Features
 
-- **OpenTelemetry native**: Accepts OTLP traces (gRPC and HTTP)
+- **OpenTelemetry native**: Accepts OTLP traces, metrics and logs (gRPC and HTTP)
 - **TraceQL**: Query traces using Grafana's TraceQL language
 - **Local storage**: Blocks and WAL on the `oib-tempo-data` volume (`backend: local`)
-- **Trace-to-logs and trace-to-profiles**: Links from a span to Loki and Pyroscope in Grafana (see the [Grafana README](../grafana/README.md#datasources) for the caveats)
+- **Trace-to-logs and trace-to-profiles**: Links from a span to Loki and Pyroscope in Grafana (see [Linking traces and logs](../README.md#linking-traces-and-logs))
 
 ## What it adds
 
 - **Default span attributes.** Alloy adds `environment="homelab"` and `collector="alloy"` to spans that don't have them (`otelcol.processor.attributes` in `config/alloy-config.alloy`); values your app sets are kept.
 - **Service graph and span metrics.** Tempo's metrics generator writes `traces_service_graph_*` and `traces_spanmetrics_*` series to Prometheus (remote write), which feeds the Service Graph view in Explore → Tempo.
-
-## Limitations
-
-- **Traces only.** The Alloy pipeline only has a traces output. The OTLP receiver has no metrics or logs output, so OTLP metrics and logs sent to 4317/4318 are not stored anywhere. Send metrics to Prometheus and logs to stdout (collected by the logging stack).
 
 ## Quick Start
 
