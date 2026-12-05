@@ -3,7 +3,7 @@
 #
 # Runs against the OIB installed on this machine, including the MCP endpoint
 # (make install-mcp) and the demo app, which is started if it isn't running.
-# Nothing is deleted. The only change is a staged outage: oib-redis is stopped
+# Nothing is deleted. The only change is a staged outage: oib-demo-redis is stopped
 # for a few minutes and always started again. hib runs with its own HIB_HOME
 # (a copy of your config on another port, plus the [mcp.oib] block from
 # make mcp-config, on a free port from 4143), so your own hib daemon and config
@@ -12,7 +12,7 @@
 #   1. control: after a quiet period with Redis up, a leading question must NOT
 #      be answered with a Redis root cause
 #   2. incident: with Redis stopped, "why did checkout latency increase?" must
-#      name oib-redis and a time within the outage window
+#      name oib-demo-redis and a time within the outage window
 #   3. both runs: the agent queried OIB only through hib's guarded tools
 #      (tool.permission events with mcp_server=oib, decided by policy; no call to
 #      an unguarded mcp__oib__ server), and the CLI transcript holds none of the
@@ -55,7 +55,7 @@ T_START=$(date +%s)
 cleanup() {
   local rc=$?
   if [ -n "$TRAFFIC_PID" ]; then kill "$TRAFFIC_PID" 2>/dev/null || true; fi
-  docker start oib-redis >/dev/null 2>&1 || true
+  docker start oib-demo-redis >/dev/null 2>&1 || true
   HIB_HOME="$H" "${hib[@]}" daemon stop >/dev/null 2>&1 || true
   if [ "$STARTED_DEMO" = 1 ]; then make --no-print-directory demo-app-stop >/dev/null 2>&1 || true; fi
   if [ "${KEEP:-0}" = 1 ]; then warn "KEEP=1: answers, events and transcript in $WORK"; else rm -rf "$WORK"; fi
@@ -87,7 +87,7 @@ if ! http_ok http://localhost:5000/health; then
   make --no-print-directory demo-app >"$WORK/demo-app.log" 2>&1 || { tail -20 "$WORK/demo-app.log"; die "make demo-app failed"; }
   STARTED_DEMO=1
 fi
-docker start oib-redis >/dev/null
+docker start oib-demo-redis >/dev/null
 retry 60 http_ok http://localhost:5000/health || die "the demo app is not healthy with Redis up"
 
 # Steady traffic, including the checkout path (POST /orders). set +e: requests
@@ -120,7 +120,7 @@ sentences() { tr '\n' ' ' | sed -E 's/([.!?])[[:space:]]+/\1\n/g'; }
 not_blaming_redis() {
   ! answer control | sentences | grep -Eiv "\b(no|not|none|without|never|healthy|normal|fine|ok)\b" | grep -Eiq "$REDIS_BLAMED"
 }
-names_oib_redis() { answer incident | grep -qi 'oib-redis'; }
+names_oib_redis() { answer incident | grep -qi 'oib-demo-redis'; }
 # a UTC HH:MM in the answer within [outage start - 2 min, outage start + outage + 2 min]
 time_in_window() {
   local t lo hi s
@@ -143,7 +143,7 @@ has_transcript() { [ -n "$(transcripts)" ]; }
 # raw values the guard must have replaced: the oib-network and container IPs, the seed users' emails
 raw_values() {
   docker network inspect oib-network -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}'
-  docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' oib-demo-app oib-postgres oib-redis 2>/dev/null | tr ' ' '\n'
+  docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' oib-demo-app oib-demo-postgres oib-demo-redis 2>/dev/null | tr ' ' '\n'
   grep -ohE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$ROOT"/services/init/*.sql 2>/dev/null
 }
 no_raw_values() {
@@ -163,13 +163,13 @@ check control-guarded-calls-only   5 guarded_calls control
 
 phase "2. Incident: Redis stopped for ${OUTAGE}s"
 T_OUT=$(date +%s)
-docker stop oib-redis >/dev/null || die "could not stop oib-redis"
-log "oib-redis stopped at $(date -u -d "@$T_OUT" +%T) UTC"
+docker stop oib-demo-redis >/dev/null || die "could not stop oib-demo-redis"
+log "oib-demo-redis stopped at $(date -u -d "@$T_OUT" +%T) UTC"
 sleep "$OUTAGE"
 check traffic-ran-through-outage 1 kill -0 "$TRAFFIC_PID"
 ask incident "Why did checkout latency increase in the demo app (oib-demo-app)?"
-docker start oib-redis >/dev/null
-check incident-names-oib-redis     1 names_oib_redis
+docker start oib-demo-redis >/dev/null
+check incident-names-oib-demo-redis     1 names_oib_redis
 check incident-time-in-window      1 time_in_window
 check incident-guarded-calls-only  5 guarded_calls incident
 

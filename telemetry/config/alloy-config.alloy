@@ -30,18 +30,19 @@ otelcol.processor.batch "default" {
   }
 }
 
-// Add resource attributes
+// Default span attributes. "insert" only adds a key the span doesn't have, so
+// an environment set by the app is kept.
 otelcol.processor.attributes "default" {
   action {
     key    = "environment"
     value  = "homelab"
-    action = "upsert"
+    action = "insert"
   }
 
   action {
     key    = "collector"
     value  = "alloy"
-    action = "upsert"
+    action = "insert"
   }
 
   output {

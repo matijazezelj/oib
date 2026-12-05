@@ -165,7 +165,7 @@ Defined in `grafana/provisioning/datasources/datasources.yml` (not editable in t
 | Tempo (`tempo`) | `http://oib-tempo:3200` | Trace-to-logs, trace-to-metrics, trace-to-profiles links, node graph |
 | Pyroscope (`pyroscope`) | `http://oib-pyroscope:4040` | Always provisioned; errors until `make install-profiling` |
 
-Tempo's service graph view is configured but stays empty; see [known limitations](docs/troubleshooting.md#known-limitations).
+Tempo's metrics generator writes service-graph and span metrics to Prometheus, so the Service Graph view in Explore → Tempo shows how services call each other. A span's "Logs for this span" link searches Loki for its trace ID, so it finds the logs of any app that writes trace IDs into its log lines.
 
 ## ⚙️ Configuration
 
@@ -198,12 +198,13 @@ cp .env.example .env
 | `ALLOY_TELEMETRY_PORT` | `12346` | Alloy telemetry UI port (localhost only) |
 | `PROMETHEUS_RETENTION_TIME` | `15d` | Prometheus data retention time |
 | `PROMETHEUS_RETENTION_SIZE` | `5GB` | Prometheus data retention size |
-| `PYROSCOPE_PORT` | `4040` | Pyroscope port (localhost only, optional stack) |
+| `PYROSCOPE_BIND_ADDR` | `127.0.0.1` | Bind address for Pyroscope (optional stack); `0.0.0.0` for SDKs on other hosts |
+| `PYROSCOPE_PORT` | `4040` | Pyroscope port (optional stack) |
 | `PUSHGATEWAY_PORT` | `9091` | Pushgateway port (localhost only, optional `pushgateway` profile) |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `oib` / `oib_secret` / `oib_demo` | Shared services and demo app database (change the password if the host is shared) |
 | `POSTGRES_PORT` / `REDIS_PORT` | `5432` / `6379` | Shared services host ports (localhost only) |
 | `DEMO_BIND_ADDR` | `127.0.0.1` | Bind address for the demo app and example apps |
-| `DEMO_APP_PORT` | `5000` | Demo app host port (`make demo-app` / `demo-traffic` still probe `localhost:5000`) |
+| `DEMO_APP_PORT` | `5000` | Demo app host port |
 | `PYROSCOPE_ENABLED` | `true` | Pyroscope SDK in the demo app |
 | `TZ` | `UTC` | Timezone; only reaches containers that load `.env` via `env_file` (Grafana, Loki, Prometheus, Tempo, Pyroscope) |
 

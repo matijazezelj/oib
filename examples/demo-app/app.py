@@ -32,7 +32,18 @@ from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_
 import pyroscope
 
 # Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+class TraceIdFilter(logging.Filter):
+    """Adds the current trace ID to every log line, so Grafana's trace-to-logs
+    link (which searches Loki for the trace ID) finds the request's logs."""
+    def filter(self, record):
+        ctx = trace.get_current_span().get_span_context()
+        record.trace_id = format(ctx.trace_id, "032x") if ctx.is_valid else "-"
+        return True
+
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - trace_id=%(trace_id)s - %(message)s')
+for _handler in logging.getLogger().handlers:
+    _handler.addFilter(TraceIdFilter())
 logger = logging.getLogger(__name__)
 
 # Environment configuration
@@ -43,13 +54,13 @@ OTLP_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "oib-alloy-telemetry:43
 PYROSCOPE_SERVER = os.getenv("PYROSCOPE_SERVER_ADDRESS", "http://oib-pyroscope:4040")
 PYROSCOPE_ENABLED = os.getenv("PYROSCOPE_ENABLED", "true").lower() == "true"
 
-POSTGRES_HOST = os.getenv("POSTGRES_HOST", "oib-postgres")
+POSTGRES_HOST = os.getenv("POSTGRES_HOST", "oib-demo-postgres")
 POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5432")
 POSTGRES_USER = os.getenv("POSTGRES_USER", "oib")
 POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "oib_secret")
 POSTGRES_DB = os.getenv("POSTGRES_DB", "oib_demo")
 
-REDIS_HOST = os.getenv("REDIS_HOST", "oib-redis")
+REDIS_HOST = os.getenv("REDIS_HOST", "oib-demo-redis")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
 
 # Initialize Pyroscope profiling

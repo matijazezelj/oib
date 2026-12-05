@@ -28,11 +28,14 @@ Set `OTEL_BIND_ADDR=0.0.0.0` only when applications on other hosts need to send 
 - **Local storage**: Blocks and WAL on the `oib-tempo-data` volume (`backend: local`)
 - **Trace-to-logs and trace-to-profiles**: Links from a span to Loki and Pyroscope in Grafana (see the [Grafana README](../grafana/README.md#datasources) for the caveats)
 
+## What it adds
+
+- **Default span attributes.** Alloy adds `environment="homelab"` and `collector="alloy"` to spans that don't have them (`otelcol.processor.attributes` in `config/alloy-config.alloy`); values your app sets are kept.
+- **Service graph and span metrics.** Tempo's metrics generator writes `traces_service_graph_*` and `traces_spanmetrics_*` series to Prometheus (remote write), which feeds the Service Graph view in Explore → Tempo.
+
 ## Limitations
 
 - **Traces only.** The Alloy pipeline only has a traces output. The OTLP receiver has no metrics or logs output, so OTLP metrics and logs sent to 4317/4318 are not stored anywhere. Send metrics to Prometheus and logs to stdout (collected by the logging stack).
-- **Span attributes are overwritten.** Alloy upserts `environment="homelab"` and `collector="alloy"` on every span (`otelcol.processor.attributes`), replacing any `environment` attribute your app sets. Edit or remove those actions in `config/alloy-config.alloy`.
-- **No service graph or span metrics in Prometheus.** Tempo's metrics generator runs the `service-graphs` and `span-metrics` processors, but `metrics_generator.storage.remote_write` is empty, so no `traces_service_graph_*` or `traces_spanmetrics_*` series are written anywhere. Grafana's Service Graph view stays empty.
 
 ## Quick Start
 

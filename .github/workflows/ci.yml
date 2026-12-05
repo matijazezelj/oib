@@ -78,6 +78,9 @@ jobs:
             shellcheck --severity=warning "${scripts[@]}"
           fi
 
+      - name: Prometheus config and alert rule tests (promtool)
+        run: make test-rules
+
       - name: Validate JSON dashboards
         run: |
           set -euo pipefail
@@ -93,6 +96,10 @@ jobs:
           set -euo pipefail
           make help >/dev/null
           make -n health >/dev/null
+          # Without .env, Compose targets stop early with a hint, not a Compose error
+          if make -n demo >/dev/null 2>err.txt; then echo "make demo ran without .env"; exit 1; fi
+          grep -q "No .env" err.txt
+          cp .env.example .env
           make -n demo >/dev/null
 
       - name: Reject unsafe Make endpoint values

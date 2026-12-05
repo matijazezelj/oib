@@ -17,6 +17,7 @@ Container: `oib-pyroscope`. Volume: `oib-pyroscope-data`.
 - **Flame Graphs** — Visual representation of where time is spent
 - **Trace-to-Profile** — Link traces in Tempo to profiles in Pyroscope
 - **Multi-language** — Go, Python, Java, .NET, Ruby, Node.js, Rust
+- **Monitored** — While the stack is installed, Prometheus probes Pyroscope's `/ready` (job `blackbox-pyroscope`), and `EndpointDown` fires when it stops answering
 
 ## Quick Start
 
@@ -49,8 +50,7 @@ Pyroscope is an optional stack, so the all-stack targets leave it alone:
 
 ## Limitations
 
-- **Host-only port.** Pyroscope is published on `127.0.0.1:4040`, and there is no bind-address variable (unlike `OTEL_BIND_ADDR`). `make info-profiling` prints `http://<oib-host>:4040`, but that only works from the OIB host itself. Containers should join `oib-network` and use `http://oib-pyroscope:4040` (see [Docker Compose Integration](#docker-compose-integration)).
-- **No Blackbox probe.** It is not probed by Prometheus, so no alert fires when it is down. Only `make health` and `make status` check it.
+- **Host-only port by default.** Pyroscope is published on `127.0.0.1:4040`. Set `PYROSCOPE_BIND_ADDR=0.0.0.0` in `.env` (then `make update-profiling`) for SDKs on other hosts, and firewall the port: Pyroscope has no authentication. Containers can always use `http://oib-pyroscope:4040` on `oib-network` (see [Docker Compose Integration](#docker-compose-integration)).
 - **Credentials in the environment.** Like the core stacks, the container loads the whole root `.env` (`env_file`), so `GRAFANA_ADMIN_PASSWORD` and the other values are visible through `docker inspect oib-pyroscope`.
 - **Only the demo app sends profiles.** `make demo-app` profiles `oib-demo-app` (set `PYROSCOPE_ENABLED=false` in `.env` to turn that off). The other examples in `examples/` have no Pyroscope SDK.
 
@@ -58,6 +58,7 @@ Pyroscope is an optional stack, so the all-stack targets leave it alone:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `PYROSCOPE_BIND_ADDR` | `127.0.0.1` | Host address the port is published on; `0.0.0.0` for SDKs on other hosts |
 | `PYROSCOPE_PORT` | `4040` | Pyroscope UI/API port |
 | `PYROSCOPE_VERSION` | `2.4.3` | Pyroscope image tag |
 

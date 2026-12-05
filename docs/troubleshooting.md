@@ -395,10 +395,10 @@ If you're still stuck:
 | `connection refused` | Service not running or wrong port | Check `make health`, verify ports in `.env` |
 | `no such network` | oib-network doesn't exist | Run `make network` |
 | `permission denied` | Docker socket access issue | Add user to docker group or run with sudo |
-| `name ... already in use` | Another container has the same name | For `oib-postgres` / `oib-redis`: the demo app and the shared services both define them (see [Known limitations](#known-limitations)). Stopping is not enough: remove the other stack's containers with `make demo-app-stop` or `make uninstall-services` (both also delete their volumes), or keep the data with `cd services && docker compose --env-file ../.env down`. Otherwise `docker ps -a` to find the leftover container and `docker rm` it, then rerun the target that failed |
-| `port is already allocated` | Host port taken, e.g. 5000 by both the demo app and the Flask example | Stop the other user of the port (e.g. `make demo-app-stop`), or for core stacks change the port in `.env`, then rerun the target that failed |
+| `name ... already in use` | Another container has the same name | Usually a leftover from an interrupted run, or (in older releases) the demo app's `oib-postgres` / `oib-redis`, which clashed with the shared services: `make demo-app-stop`, then rerun. Otherwise `docker ps -a` to find the leftover container and `docker rm` it, then rerun the target that failed |
+| `port is already allocated` | Host port taken by another program | Stop the other user of the port, or change the port in `.env` (e.g. `DEMO_APP_PORT`, `GRAFANA_PORT`), then rerun the target that failed |
 | `Set GRAFANA_ADMIN_PASSWORD in the root .env file` | Password empty in `.env` | Set `GRAFANA_ADMIN_PASSWORD` |
-| `env file .../.env not found` | No root `.env` | `cp .env.example .env` and set the password (`make install` creates it for you) |
+| `No .env in ...` | No root `.env` | `make install` creates it from `.env.example`; or `cp .env.example .env` and set the password |
 | `out of memory` | Container hit memory limit | Increase limits in compose.yaml or reduce retention |
 
 ---
@@ -407,13 +407,7 @@ If you're still stuck:
 
 Behaviour of the current code that users hit and that is not fixed yet:
 
-- **Demo app and shared services conflict.** `examples/demo-app/compose.yaml` and `services/compose.yaml` both create containers named `oib-postgres` and `oib-redis`, so `make demo-app` and `make install-services` cannot both be installed (a stopped container still holds its name). The demo app's PostgreSQL and Redis publish no host ports, even though `make demo-app` prints `localhost:5432` and `localhost:6379`.
-- **Port 5000 is used twice.** The demo app and the Python Flask example (`make demo-examples`) both publish host port 5000, so only one can run. `make demo-app`, `make demo-traffic` and `make demo-examples` always probe `localhost:5000` (and `3003`-`3005`), ignoring `DEMO_APP_PORT` and `DEMO_BIND_ADDR`.
-- **Example app metrics are not scraped.** The example apps expose `/metrics`, but `metrics/config/prometheus.yml` has no job for them. Add one yourself (for example `example-flask-app:5000`, `example-express-app:3000`, `example-ruby-rails:3000`, `example-php-laravel:8000`, `oib-demo-app:5000`).
-- **PHP example metrics do not persist.** The PHP example keeps its counters per request, so its `/metrics` shows no request counts. Its folder is named `php-laravel`, but it is plain PHP on the built-in server.
-- **Tempo service graph is empty.** Tempo's metrics generator runs, but `remote_write` is empty in `telemetry/config/tempo.yaml`, so no `traces_service_graph_*` or `traces_spanmetrics_*` series reach Prometheus and the Service Graph view in Explore → Tempo shows nothing.
-- **Trace-to-logs may find nothing.** The Tempo datasource maps `service.name` to the Loki label `service_name`, which Loki derives from the container name. It only matches when `OTEL_SERVICE_NAME` equals the container name, which is not the case for the bundled examples. Query Loki directly instead, e.g. `{compose_service="my-app"} |= "<trace-id>"`.
-- **Optional stacks are outside the umbrella targets.** `start`, `stop`, `restart`, `update`, `info`, `logs` and `uninstall` ignore profiling and services. `make uninstall` leaves `oib-network` in place if those (or any other containers) are still attached.
-- **Pyroscope is localhost-only.** There is no bind-address setting for port 4040, so SDKs on other hosts cannot reach it; use `oib-pyroscope:4040` from containers on `oib-network`.
-- **Two alert rules probably never fire.** According to the audit (not checked against a running instance), `ContainerRestarting` and `PrometheusHighScrapeLatency` in `metrics/config/rules/oib-alerts.yml` use metric names that cAdvisor and Prometheus do not export.
-- **Missing `.env` gives Compose errors.** Most targets that call `docker compose` fail with `env file .../.env not found` instead of a friendly message. `make install` creates `.env` from `.env.example`.
+- **OTLP is traces only.** The telemetry Alloy has no metrics or logs output, so OTLP metrics and logs sent to 4317/4318 are dropped. Send metrics to Prometheus and logs to stdout (collected by the logging stack). See [telemetry/README.md](../telemetry/README.md#limitations).
+- **Every core container gets the whole `.env`.** The stacks load the root `.env` with `env_file`, so `GRAFANA_ADMIN_PASSWORD` is in the environment of Loki, Prometheus, Tempo and Pyroscope too, readable with `docker inspect`.
+- **Trace-to-logs needs trace IDs in your log lines.** "Logs for this span" searches Loki for the trace ID. The demo app, Flask, Express and Rails examples log it; the PHP example doesn't, and neither will an app that doesn't put it in its logs.
+- **The shared services stay on `make uninstall`.** PostgreSQL and Redis hold your apps' data, so `make uninstall` keeps them (and `oib-network`, which they use); remove them with `make uninstall-services`.
