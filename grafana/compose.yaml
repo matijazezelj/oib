@@ -4,11 +4,17 @@ services:
   grafana:
     image: grafana/grafana:${GRAFANA_VERSION:-13.3.1}
     container_name: oib-grafana
-    env_file:
-      - ../.env
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    # Only what the container needs, not the whole root .env (which also holds
+    # POSTGRES_PASSWORD); Compose still reads .env to fill in the ${...} values.
+    # GF_* settings put in .env arrive through .env.gf, which make writes from
+    # .env's GF_* lines alone.
+    env_file:
+      - path: ./.env.gf
+        required: false
     environment:
+      - TZ=${TZ:-UTC}
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in the root .env file}
       - GF_USERS_ALLOW_SIGN_UP=false

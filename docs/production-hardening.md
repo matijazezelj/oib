@@ -208,7 +208,9 @@ Logs pushed to Loki, host metrics, traces, profiles, dashboards, alert rules and
 
 Restricted mode is not rootless Docker: the daemon still runs as root. Running OIB under rootless Docker or Podman is not tested yet.
 
-The root `.env` is loaded with `env_file` into Grafana, Loki, Prometheus, Tempo and Pyroscope. Every variable in it, including `GRAFANA_ADMIN_PASSWORD` and `POSTGRES_PASSWORD`, is visible through `docker inspect` on those containers. Restrict who can run `docker` on the host. Do not put unrelated secrets in `.env`.
+No container loads the root `.env` as a whole. Compose reads it to fill in the `${...}` values of the compose files, and each container gets only the variables it uses: `GRAFANA_ADMIN_PASSWORD` reaches only Grafana, `POSTGRES_PASSWORD` only PostgreSQL and the demo app. Those are still visible through `docker inspect` on their own containers, so restrict who can run `docker` on the host.
+
+Grafana settings (`GF_*`) can go in `.env`: `make` copies only those lines into `grafana/.env.gf` (mode 600) for the Grafana container.
 
 The shared services (`services/compose.yaml`) and the demo app default to `POSTGRES_PASSWORD=oib_secret`, and Redis has no password. Both are bound to `127.0.0.1` or only reachable on `oib-network`; change the password in `.env` before using them on a shared host.
 

@@ -25,6 +25,10 @@ temp/
 # Backups
 backups/
 
+# Grafana's GF_* settings copied from .env (make)
+grafana/.env.gf
+grafana/.env.gf.tmp
+
 # MCP endpoint tokens (make install-mcp)
 mcp/secrets/
 
