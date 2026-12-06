@@ -51,14 +51,15 @@ Once installed, your applications can send data to:
 
 | Data Type | Endpoint | Protocol |
 |-----------|----------|----------|
-| **Traces** | `localhost:4317` | OTLP gRPC |
-| **Traces** | `http://localhost:4318` | OTLP HTTP |
+| **Traces, metrics, logs** | `localhost:4317` | OTLP gRPC |
+| **Traces, metrics, logs** | `http://localhost:4318` | OTLP HTTP |
 | **Profiles** | `http://localhost:4040` | Pyroscope SDK (optional, localhost only) |
 | **Logs** | Automatic | Every container on the host is collected through the Docker socket |
 | **Logs** | `http://localhost:3100/loki/api/v1/push` | Loki push API |
 | **Metrics** | Static scrape jobs in `metrics/config/prometheus.yml` | Prometheus scrape |
+| **Metrics** | `http://localhost:9090/api/v1/write` | Prometheus remote write |
 
-Containers on `oib-network` use `oib-alloy-telemetry:4317` / `http://oib-alloy-telemetry:4318` for traces and `oib-pyroscope:4040` for profiles. OTLP listens on `127.0.0.1` unless `OTEL_BIND_ADDR=0.0.0.0` is set in `.env`.
+Containers on `oib-network` use `oib-alloy-telemetry:4317` / `http://oib-alloy-telemetry:4318` for OTLP and `oib-pyroscope:4040` for profiles. OTLP listens on `127.0.0.1` unless `OTEL_BIND_ADDR=0.0.0.0` is set in `.env`.
 
 ---
 

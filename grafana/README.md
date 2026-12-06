@@ -101,9 +101,9 @@ Pre-configured datasources (all `editable: false`; change them in `datasources.y
 The Pyroscope datasource is always provisioned, but it only works after `make install-profiling`. Until then, queries against it fail.
 
 The Tempo datasource is linked to the others:
-- **Trace to logs** (Loki): filters by trace ID. It also maps the span attribute `service.name` to the Loki label `service_name`, which Loki derives from the container name (e.g. `oib-grafana`). The link only finds logs when an app's `OTEL_SERVICE_NAME` equals its container name; the bundled examples use different names, so for them it returns nothing.
+- **Trace to logs** (Loki): finds the logs in the span's time window (±5 min) that carry its trace ID, in any stream: as `trace_id` metadata (logs sent over OTLP) or in the line text (apps that print it). See [Linking traces and logs](../README.md#linking-traces-and-logs).
 - **Trace to profiles** (Pyroscope): uses `service.name` → `service_name` and the CPU profile type.
-- **Service graph** (Prometheus): Tempo's metrics generator runs, but `telemetry/config/tempo.yaml` has `remote_write: []`, so no service-graph series reach Prometheus and the Service Graph view in Explore stays empty.
+- **Service graph** (Prometheus): Tempo's metrics generator writes service-graph and span metrics to Prometheus, which the Service Graph view in Explore → Tempo reads.
 
 ## Backup and Restore
 
