@@ -42,6 +42,11 @@ COMPOSE_MODE_FILES := $(if $(RESTRICTED),$$(test -f compose.restricted.yaml && e
 # Docker compose command - include root .env file for all stacks
 DOCKER_COMPOSE := docker compose --env-file $(CURDIR)/.env $(COMPOSE_MODE_FILES)
 
+# Grafana gets only the GF_* lines of the root .env (its own settings), written
+# to grafana/.env.gf (mode 600, gitignored) before each docker compose up.
+grafana_env = (umask 077; grep -E '^GF_[A-Za-z0-9_]+=' "$(CURDIR)/.env" >"$(CURDIR)/grafana/.env.gf.tmp" 2>/dev/null; \
+	mv -f "$(CURDIR)/grafana/.env.gf.tmp" "$(CURDIR)/grafana/.env.gf")
+
 # Every stack loads the root .env, so without it Compose fails with a bare
 # "env file not found". Stop early with what to do instead, unless every goal
 # works without one (make install creates it from .env.example).
@@ -235,7 +240,7 @@ install: tempo-guard ## Install all observability stacks
 install-grafana: network ## Install Grafana (unified dashboard)
 	@echo "$(CYAN)📊 Installing Grafana...$(RESET)"
 	@$(MAKE) --no-print-directory migrate-grafana-volume
-	@cd grafana && $(DOCKER_COMPOSE) up -d --remove-orphans
+	@$(grafana_env); cd grafana && $(DOCKER_COMPOSE) up -d --remove-orphans
 	@echo "$(GREEN)✓ Grafana installed$(RESET)"
 
 # ==================== Tempo 2 -> 3 migration ====================
@@ -1095,7 +1100,7 @@ update: tempo-guard otel-exposure-check ## Pull pinned images and recreate all i
 	@cd metrics && p=""; if docker inspect oib-pushgateway >/dev/null 2>&1; then p="--profile pushgateway"; fi; $(DOCKER_COMPOSE) $$p up -d --remove-orphans
 	@cd telemetry && $(DOCKER_COMPOSE) up -d --remove-orphans
 	@$(MAKE) --no-print-directory migrate-grafana-volume
-	@cd grafana && $(DOCKER_COMPOSE) up -d --remove-orphans
+	@$(grafana_env); cd grafana && $(DOCKER_COMPOSE) up -d --remove-orphans
 	@$(call each_optional,pull)
 	@$(call each_optional,up -d --remove-orphans)
 	@$(MAKE) --no-print-directory prometheus-targets
@@ -1107,7 +1112,7 @@ update-grafana: ## Pull latest Grafana image and restart
 	@cd grafana && $(DOCKER_COMPOSE) pull
 	@echo "$(CYAN)Restarting Grafana...$(RESET)"
 	@$(MAKE) --no-print-directory migrate-grafana-volume
-	@cd grafana && $(DOCKER_COMPOSE) up -d --remove-orphans
+	@$(grafana_env); cd grafana && $(DOCKER_COMPOSE) up -d --remove-orphans
 	@echo "$(GREEN)✓ Grafana updated$(RESET)"
 
 update-logging: ## Pull latest logging images (Loki, Alloy) and restart
@@ -1173,7 +1178,7 @@ latest: tempo-guard ## Pull and run :latest versions of all images
 	fi
 	@echo "$(CYAN)  Grafana...$(RESET)"
 	@$(MAKE) --no-print-directory migrate-grafana-volume
-	@cd grafana && GRAFANA_VERSION=latest $(DOCKER_COMPOSE) up -d --remove-orphans --quiet-pull 2>&1 || true
+	@$(grafana_env); cd grafana && GRAFANA_VERSION=latest $(DOCKER_COMPOSE) up -d --remove-orphans --quiet-pull 2>&1 || true
 	@echo ""
 	@echo "$(CYAN)Waiting for services to be healthy...$(RESET)"
 	@sleep 10
