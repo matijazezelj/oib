@@ -358,7 +358,7 @@ docker exec -it oib-grafana grafana cli admin reset-admin-password '<new-passwor
    ```
    For the optional stacks use `make install-profiling` / `make install-services`.
 
-4. **Know which containers see `.env`:** Compose reads it for variable substitution in every stack. Only Grafana, Loki, Prometheus, Tempo and Pyroscope also load it as container environment (`env_file`), so for example `TZ` does not reach the Alloy containers or cAdvisor.
+4. **Know which containers see `.env`:** Compose reads it for variable substitution in every stack, but no container loads it whole. Each gets only the variables its compose file passes: `TZ` reaches Grafana, Loki, Prometheus, Tempo and Pyroscope, not the Alloy containers or cAdvisor; Grafana also gets the `GF_*` lines of `.env` (copied to `grafana/.env.gf` by make).
 
 ---
 
@@ -407,5 +407,4 @@ If you're still stuck:
 
 Behaviour of the current code that users hit and that is not fixed yet:
 
-- **Every core container gets the whole `.env`.** The stacks load the root `.env` with `env_file`, so `GRAFANA_ADMIN_PASSWORD` is in the environment of Loki, Prometheus, Tempo and Pyroscope too, readable with `docker inspect`.
 - **The shared services stay on `make uninstall`.** PostgreSQL and Redis hold your apps' data, so `make uninstall` keeps them (and `oib-network`, which they use); remove them with `make uninstall-services`.

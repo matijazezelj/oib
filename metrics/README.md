@@ -12,7 +12,7 @@ Metrics collection and monitoring using Prometheus and Alloy.
 | **Blackbox Exporter** | 9115 (localhost) | Endpoint probing |
 | **Pushgateway** (optional) | 9091 (localhost) | Metrics pushed by batch jobs; off unless the `pushgateway` profile is enabled |
 
-Containers: `oib-prometheus`, `oib-alloy-metrics`, `oib-cadvisor`, `oib-blackbox-exporter`, `oib-pushgateway`. Volume: `oib-prometheus-data`. All ports are bound to `127.0.0.1`; `BIND_ADDR` does not change them. `oib-prometheus` loads the whole root `.env` (`env_file`), so its values, including `GRAFANA_ADMIN_PASSWORD`, are visible through `docker inspect oib-prometheus`.
+Containers: `oib-prometheus`, `oib-alloy-metrics`, `oib-cadvisor`, `oib-blackbox-exporter`, `oib-pushgateway`. Volume: `oib-prometheus-data`. All ports are bound to `127.0.0.1`; `BIND_ADDR` does not change them.
 
 ## Features
 

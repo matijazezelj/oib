@@ -10,7 +10,7 @@ OpenTelemetry ingestion with Grafana Alloy, and trace storage in Tempo. OTLP tra
 | **Tempo gRPC** | 9095 (localhost) | Tempo's internal gRPC API; not an OTLP port, do not send traces here |
 | **Alloy** | 12346 (localhost) | OTLP receiver; routes traces, metrics and logs (UI at `/`) |
 
-Containers: `oib-tempo`, `oib-alloy-telemetry`. Volume: `oib-tempo-data`. `oib-tempo` loads the whole root `.env` (`env_file`), so its values, including `GRAFANA_ADMIN_PASSWORD`, are visible through `docker inspect oib-tempo`.
+Containers: `oib-tempo`, `oib-alloy-telemetry`. Volume: `oib-tempo-data`.
 
 **OTLP ingestion ports** (`OTEL_BIND_ADDR`, default `127.0.0.1`), served by `oib-alloy-telemetry`:
 

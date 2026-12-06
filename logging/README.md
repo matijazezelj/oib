@@ -9,7 +9,7 @@ Centralized log aggregation using Grafana Loki and Alloy.
 | **Loki** | 3100 (always `127.0.0.1`) | Log storage and querying |
 | **Alloy** | 12345 (always `127.0.0.1`) | Log collection agent (UI at `/`) |
 
-Containers: `oib-loki`, `oib-alloy-logging`. Volume: `oib-loki-data`. Both ports are bound to loopback in `compose.yaml`; `BIND_ADDR` does not change them. `oib-loki` loads the whole root `.env` (`env_file`), so its values, including `GRAFANA_ADMIN_PASSWORD`, are visible through `docker inspect oib-loki`.
+Containers: `oib-loki`, `oib-alloy-logging`. Volume: `oib-loki-data`. Both ports are bound to loopback in `compose.yaml`; `BIND_ADDR` does not change them.
 
 ## Features
 

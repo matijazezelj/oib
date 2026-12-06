@@ -207,7 +207,7 @@ cp .env.example .env
 | `DEMO_BIND_ADDR` | `127.0.0.1` | Bind address for the demo app and example apps |
 | `DEMO_APP_PORT` | `5000` | Demo app host port |
 | `PYROSCOPE_ENABLED` | `true` | Pyroscope SDK in the demo app |
-| `TZ` | `UTC` | Timezone; only reaches containers that load `.env` via `env_file` (Grafana, Loki, Prometheus, Tempo, Pyroscope) |
+| `TZ` | `UTC` | Timezone for Grafana, Loki, Prometheus, Tempo and Pyroscope |
 
 > **Note**: Loki and Tempo retention are configured in their respective config files, not via environment variables.
 >
@@ -628,9 +628,10 @@ No browser-facing or ingestion ports are publicly exposed by default. To accept 
 > [!WARNING]
 > - `/var/run/docker.sock` is mounted into `oib-alloy-logging` and `oib-cadvisor`. Docker API access is root-equivalent on the host, and `:ro` on the mount does not restrict API calls.
 > - The host root filesystem is mounted read-only (`/:/rootfs:ro`) into `oib-alloy-metrics` and `oib-cadvisor`, so they can read any file on the host.
-> - Grafana, Loki, Prometheus, Tempo and Pyroscope load the whole root `.env` (`env_file: ../.env`), so `GRAFANA_ADMIN_PASSWORD` and `POSTGRES_PASSWORD` are visible in all of them via `docker inspect`.
 >
 > Anyone who can control these containers or run `docker` on the host has full access to it.
+
+Secrets in `.env` reach only the containers that use them: the Grafana admin password only Grafana, the PostgreSQL password only PostgreSQL and the demo app. No container loads the whole file; `make test-backup` and `make test-upgrade` check this.
 
 **Restricted mode** removes the first two. Set `OIB_MODE=restricted` in `.env` and run `make install`. No OIB container then gets the Docker socket, the host's root filesystem, `/var/run`, `/var/lib/docker` or an added capability. You give up automatic container log collection (push logs to Loki instead), container metrics (cAdvisor) and disk space per mount. Logs your apps push, host metrics, traces and profiles keep working. `make test-restricted` proves all of this on every change; see [restricted mode](docs/production-hardening.md#restricted-mode) for details.
 
