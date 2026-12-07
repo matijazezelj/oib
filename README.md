@@ -87,7 +87,7 @@ make open
 
 `make demo` sends one log line (label `job="oib-demo"`) and one trace (service `oib-demo`) and checks that both become searchable. Metrics need no demo step: host, container and probe metrics are collected as soon as the metrics stack is running.
 
-For richer data, `make demo-app` starts a Python app with PostgreSQL and Redis and `make demo-traffic` sends it requests; `make demo-examples` starts the Flask, Express, Rails and PHP examples and sends traffic to them. See [examples/README.md](examples/README.md) and the [known limitations](docs/troubleshooting.md#known-limitations) (the demo app and the examples cannot all run at once).
+For richer data, `make demo-app` starts a Python app with PostgreSQL and Redis and `make demo-traffic` sends it requests; `make demo-examples` starts the Flask, Express, Rails and PHP examples and sends traffic to them. See [examples/README.md](examples/README.md) and the [known limitations](docs/troubleshooting.md#known-limitations). With the default ports, the demo app (`5000`) and the four examples (`3002`–`3005`) can run together; custom port overrides must still avoid conflicts.
 
 ## 📦 What's Included
 
@@ -279,6 +279,7 @@ make demo-app             # Start the demo app with PostgreSQL & Redis
 make demo-traffic         # Send requests to the demo app
 make demo-app-stop        # Stop the demo app and delete its volumes
 make demo-examples        # Run the four example apps and generate traffic
+make demo-examples-stop   # Remove the four example apps and their volumes
 make bootstrap            # Install + demo + open Grafana
 make disk-usage           # Show disk space used by OIB
 make version              # Show image versions of running components

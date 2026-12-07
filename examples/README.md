@@ -26,7 +26,7 @@ From the repo root, you can start all example apps and generate traffic:
 make demo-examples
 ```
 
-This builds and starts the Flask, Express, Rails, and PHP examples, waits for their `/health` endpoints, and sends 10 rounds of requests to `/`, `/api/data`, and `/api/error` on each. There is no make target to stop them; run `docker compose down` in each example directory.
+This builds and starts the Flask, Express, Rails, and PHP examples, waits for their `/health` endpoints, and sends 10 rounds of requests to `/`, `/api/data`, and `/api/error` on each. Use `make demo-examples-stop` to remove those four examples and their volumes; it does not stop the separate demo app. Use `make demo-app-stop` for the demo app and its database volumes.
 
 ## At a Glance
 
@@ -187,7 +187,7 @@ The demo app's PostgreSQL and Redis (`oib-demo-postgres`, `oib-demo-redis`) publ
 | `GET /error` | Simulated errors |
 | `GET /metrics` | Prometheus metrics endpoint |
 
-The database schema and seed data come from `services/init/`, mounted into the demo's PostgreSQL. The default credentials are `oib` / `oib_secret` (`POSTGRES_USER`/`POSTGRES_PASSWORD` in `.env`). PostgreSQL and Redis are only reachable on `oib-network`: the demo publishes no host ports for them, even though `make demo-app` prints `localhost:5432` and `localhost:6379`. See [Known Limitations](#known-limitations) for the port and container-name clashes.
+The database schema and seed data come from `services/init/`, mounted into the demo's PostgreSQL. The default credentials are `oib` / `oib_secret` (`POSTGRES_USER`/`POSTGRES_PASSWORD` in `.env`). PostgreSQL and Redis are only reachable on `oib-network`: the demo publishes no host ports for them, and `make demo-app` prints their internal endpoints (`oib-demo-postgres:5432` and `oib-demo-redis:6379`). Their names are separate from the shared-services containers. With the default app ports (`5000` for the demo app and `3002`–`3005` for the four examples), these stacks can run together; custom port overrides must still avoid conflicts.
 
 ---
 
