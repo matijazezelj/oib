@@ -111,7 +111,7 @@ LOKI_PORT=3100          # Bound to 127.0.0.1 in compose
 TEMPO_HTTP_PORT=3200    # Bound to 127.0.0.1 in compose
 ```
 
-No OIB ports are publicly exposed by default. Grafana and OTLP bind to `127.0.0.1` unless you explicitly set `BIND_ADDR=0.0.0.0` or `OTEL_BIND_ADDR=0.0.0.0`. The demo and example apps follow `DEMO_BIND_ADDR`. Every other port (Loki, Prometheus, Tempo, the Alloy UIs, cAdvisor, Blackbox, Pyroscope, PostgreSQL, Redis) is hard-wired to `127.0.0.1`. If you expose Grafana or OTLP, add firewall restrictions, authentication where supported, and TLS before accepting untrusted traffic. The OTLP receivers have no authentication.
+No OIB ports are publicly exposed by default. Grafana and OTLP bind to `127.0.0.1` unless you explicitly set `BIND_ADDR=0.0.0.0` or `OTEL_BIND_ADDR=0.0.0.0`. The demo and example apps follow `DEMO_BIND_ADDR`. Every other port (Loki, Prometheus, Tempo, the Alloy UIs, cAdvisor, Blackbox, Pyroscope, PostgreSQL, Redis) is hard-wired to `127.0.0.1`. If you expose Grafana or OTLP, add firewall restrictions, authentication, and TLS before accepting untrusted traffic. For OTLP, set `OTEL_AUTH_TOKEN` in `.env`: the host ports then require `Authorization: Bearer <token>`, and `make` warns when they're exposed without it (see [telemetry/README.md](../telemetry/README.md#exposing-otlp-to-other-hosts)).
 
 ### Firewall Rules
 

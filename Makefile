@@ -1,4 +1,4 @@
-.PHONY: help preflight install install-grafana install-logging install-metrics install-telemetry install-profiling install-services \
+.PHONY: help preflight otel-exposure-check install install-grafana install-logging install-metrics install-telemetry install-profiling install-services \
         start start-grafana start-logging start-metrics start-telemetry start-profiling start-services \
         stop stop-grafana stop-logging stop-metrics stop-telemetry stop-profiling stop-services \
         restart restart-grafana restart-logging restart-metrics restart-telemetry restart-profiling restart-services \
@@ -251,6 +251,17 @@ install-grafana: network ## Install Grafana (unified dashboard)
 
 tempo_major = $$(docker inspect -f '{{.Config.Image}}' oib-tempo 2>/dev/null | sed -n 's/.*tempo:v\{0,1\}\([0-9][0-9]*\)\..*/\1/p')
 
+# Warns when the OTLP receivers are published beyond this host without
+# OTEL_AUTH_TOKEN: anyone who can reach them can then write traces, metrics and
+# logs. Only checks whether the token is set; never prints it.
+otel-exposure-check:
+	@case "$(OTEL_BIND_ADDR)" in 127.*|localhost|::1) ;; *) \
+		if ! grep -Eq '^OTEL_AUTH_TOKEN=.+' "$(CURDIR)/.env" 2>/dev/null; then \
+			echo "$(YELLOW)$(BOLD)⚠ OTLP is published on $(OTEL_BIND_ADDR) without authentication.$(RESET)"; \
+			echo "$(YELLOW)  Anyone who can reach ports $(OTEL_GRPC_PORT)/$(OTEL_HTTP_PORT) can write traces, metrics and logs.$(RESET)"; \
+			echo "$(YELLOW)  Set OTEL_AUTH_TOKEN in .env (e.g. openssl rand -hex 32), then make update-telemetry.$(RESET)"; \
+		fi ;; esac
+
 tempo-guard:
 	@major=$(tempo_major); \
 	if [ "$$major" = "2" ] && [ "$(SKIP_TEMPO_MIGRATION)" != "1" ]; then \
@@ -400,7 +411,7 @@ install-metrics: network ## Install metrics stack (Prometheus + Exporters)
 	@echo "$(GREEN)✓ Metrics stack installed$(RESET)"
 	@$(MAKE) --no-print-directory prometheus-targets
 
-install-telemetry: network tempo-guard ## Install telemetry stack (Tempo + Alloy)
+install-telemetry: network tempo-guard otel-exposure-check ## Install telemetry stack (Tempo + Alloy)
 	@echo "$(CYAN)🔭 Installing Telemetry Stack...$(RESET)"
 	@cd telemetry && $(DOCKER_COMPOSE) up -d --remove-orphans
 	@echo "$(GREEN)✓ Telemetry stack installed$(RESET)"
@@ -1077,7 +1088,7 @@ validate: ## Validate configuration files
 
 # ==================== Maintenance ====================
 
-update: tempo-guard ## Pull pinned images and recreate all installed stacks
+update: tempo-guard otel-exposure-check ## Pull pinned images and recreate all installed stacks
 	@echo "$(CYAN)Pulling latest images...$(RESET)"
 	@cd grafana && $(DOCKER_COMPOSE) pull
 	@cd logging && $(DOCKER_COMPOSE) pull
@@ -1118,7 +1129,7 @@ update-metrics: ## Pull latest metrics images (Prometheus, exporters) and restar
 	@cd metrics && p=""; if docker inspect oib-pushgateway >/dev/null 2>&1; then p="--profile pushgateway"; fi; $(DOCKER_COMPOSE) $$p up -d --remove-orphans
 	@echo "$(GREEN)✓ Metrics stack updated$(RESET)"
 
-update-telemetry: tempo-guard ## Pull latest telemetry images (Tempo, Alloy) and restart
+update-telemetry: tempo-guard otel-exposure-check ## Pull latest telemetry images (Tempo, Alloy) and restart
 	@echo "$(CYAN)Pulling latest telemetry images...$(RESET)"
 	@cd telemetry && $(DOCKER_COMPOSE) pull
 	@echo "$(CYAN)Restarting telemetry stack...$(RESET)"

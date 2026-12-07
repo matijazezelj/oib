@@ -36,15 +36,21 @@ services:
   alloy-telemetry:
     image: grafana/alloy:${ALLOY_VERSION:-v1.22.0}
     container_name: oib-alloy-telemetry
+    # Host ports go to the "ingress" receiver (14317/14318), which requires a
+    # bearer token when OTEL_AUTH_TOKEN is set; containers on oib-network use
+    # 4317/4318 without one. See config/alloy-config.alloy.
     ports:
-      - "${OTEL_BIND_ADDR:-127.0.0.1}:${OTEL_GRPC_PORT:-4317}:4317"   # OTLP gRPC (local by default)
-      - "${OTEL_BIND_ADDR:-127.0.0.1}:${OTEL_HTTP_PORT:-4318}:4318"   # OTLP HTTP (local by default)
+      - "${OTEL_BIND_ADDR:-127.0.0.1}:${OTEL_GRPC_PORT:-4317}:14317"   # OTLP gRPC (local by default)
+      - "${OTEL_BIND_ADDR:-127.0.0.1}:${OTEL_HTTP_PORT:-4318}:14318"   # OTLP HTTP (local by default)
       - "127.0.0.1:${ALLOY_TELEMETRY_PORT:-12346}:12345" # Alloy UI (localhost only)
+    environment:
+      - OTEL_AUTH_TOKEN=${OTEL_AUTH_TOKEN:-}
     volumes:
       - ./config/alloy-config.alloy:/etc/alloy/config.alloy:ro
+      - ./config/ingress${OTEL_AUTH_TOKEN:+-auth}.alloy:/etc/alloy/ingress.alloy:ro
     command:
       - run
-      - /etc/alloy/config.alloy
+      - /etc/alloy
       - --storage.path=/var/lib/alloy/data
       - --server.http.listen-addr=0.0.0.0:12345
     networks:

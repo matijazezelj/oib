@@ -37,3 +37,22 @@ tests:
             exp_annotations:
               summary: "Prometheus scrape latency high"
               description: "Scrapes of slow:9100 (job slow) take 6.0 s on average; they fail at 10 s."
+
+  # 30k series jumping to 80k fires; a small install going 2k -> 4k (doubles,
+  # but only +2k) and a large steady one don't.
+  - interval: 5m
+    input_series:
+      - series: 'prometheus_tsdb_head_series{job="prometheus",instance="surge"}'
+        values: '30000x12 80000x12'
+      - series: 'prometheus_tsdb_head_series{job="prometheus",instance="small"}'
+        values: '2000x12 4000x12'
+      - series: 'prometheus_tsdb_head_series{job="prometheus",instance="steady"}'
+        values: '500000x24'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: PrometheusSeriesSurge
+        exp_alerts:
+          - exp_labels: {severity: warning, job: prometheus, instance: surge}
+            exp_annotations:
+              summary: "Prometheus series count surging"
+              description: "Prometheus holds 80k series in memory, over 1.5 times as many as an hour ago. Find the metric responsible at http://localhost:9090/tsdb-status and drop its noisy labels (see the telemetry README)."
