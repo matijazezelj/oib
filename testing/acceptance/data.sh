@@ -442,9 +442,9 @@ verify_persisted() {
     ts=$(( SEED_TIME + TEMPO_SEARCH_LAG - $(date +%s) )); [ "$ts" -lt "$t" ] && ts=$t
   fi
   if [ "$ts" -gt "$t" ] && [ "${OIB_TEST_FULL:-${CI:-}}" != 1 ] && [ "${OIB_TEST_FULL:-${CI:-}}" != true ]; then
-    skip tempo-search "migrated traces become searchable after Tempo 3's 15-minute live window; OIB_TEST_FULL=1 waits ${ts}s, CI always does"
+    skip tempo-search "migrated traces become searchable once older than Tempo 3's query_backend_after; OIB_TEST_FULL=1 waits ${ts}s, CI always does"
   else
-    [ "$ts" -gt "$t" ] && log "tempo-search may take up to ${ts}s (Tempo 3 searches blocks only for data older than 15 minutes)"
+    [ "$ts" -gt "$t" ] && log "tempo-search may take up to ${ts}s (Tempo 3 searches blocks only for data older than query_backend_after)"
     check tempo-search      "$ts" has_trace_in_search "$RUN"
   fi
   check grafana-dashboard "$t" has_dashboard "$RUN"

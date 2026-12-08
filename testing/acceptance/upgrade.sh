@@ -71,6 +71,18 @@ case "$OLD_TEMPO" in
     check tempo-guard-blocks-update 1 test "$rc" -ne 0
     tempo_still_old() { [ "$(docker inspect -f '{{.Config.Image}}' oib-tempo)" = "$OLD_TEMPO" ]; }
     check tempo-guard-left-tempo-alone 1 tempo_still_old
+    # Tempo 3 searches its stored blocks only for data older than
+    # query_backend_after (15m by default), so the migrated seed trace would
+    # need a 15-minute wait to show up in search. Run Tempo 3 with a copy of the
+    # shipped config where that is 2m (TEMPO_CONFIG, which migrate-tempo and
+    # compose honour); everything else is the shipped config. 2m, not less:
+    # new traces reach the blocks only every 5m, so recent ones must still come
+    # from the live store.
+    TEMPO_TEST_CONFIG="$WORK/tempo-test.yaml"
+    sed '/^query_frontend:/,/^[^ ]/ s/^  search:$/  search:\n    query_backend_after: 2m/' \
+      telemetry/config/tempo.yaml >"$TEMPO_TEST_CONFIG"
+    grep -q '^    query_backend_after: 2m$' "$TEMPO_TEST_CONFIG" || die "could not set query_backend_after in $TEMPO_TEST_CONFIG"
+    export TEMPO_CONFIG="$TEMPO_TEST_CONFIG"
     # Migrate while traces keep arriving: every trace Alloy accepted must survive.
     write_load_start "$WORK/load"
     sleep 5
@@ -78,9 +90,9 @@ case "$OLD_TEMPO" in
       || { write_load_stop; tail -30 "$WORK/migrate-tempo.log"; die "make migrate-tempo failed"; }
     MIGRATION_LOAD=1
     grep -E 'flushed|migrated' "$WORK/migrate-tempo.log" | sed 's/\x1b\[[0-9;]*m//g; s/^/    /'
-    # Tempo 3 searches only its live store for the most recent 15 minutes, so
-    # traces flushed by Tempo 2 become searchable once they are 15 minutes old.
-    export TEMPO_SEARCH_LAG=960
+    # Traces flushed by Tempo 2 become searchable once they are older than
+    # query_backend_after (2m above).
+    export TEMPO_SEARCH_LAG=150
     ;;
 esac
 
@@ -95,6 +107,11 @@ if [ "${MIGRATION_LOAD:-0}" = 1 ]; then
   write_load_stop
   LOAD_STOP=$(date +%s%3N)
   log "traces sent during the migration: $(grep -c ' trace ' "$WORK/load")"
+fi
+
+if [ -n "${TEMPO_TEST_CONFIG:-}" ]; then
+  tempo_test_config_live() { curl -fsS "$TEMPO/status/config" | grep -q 'query_backend_after: 2m0s'; }
+  check tempo-test-config 30 tempo_test_config_live
 fi
 
 phase "Verify data from $FROM"
