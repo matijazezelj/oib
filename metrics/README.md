@@ -88,7 +88,9 @@ Active jobs in `config/prometheus.yml` (every 15s):
 | `blackbox-exporter` | `blackbox-exporter:9115` | Blackbox self-metrics |
 | `blackbox-http` | Grafana, Prometheus, Loki, Tempo health URLs | HTTP probes with `http_2xx` |
 
-There is no scrape job for the example apps in `examples/` or for Pyroscope; add one if you want their metrics.
+The bundled `examples` job scrapes the demo app and apps in `examples/` at `/metrics` using `file_sd_configs`. `make prometheus-targets` writes `metrics/config/targets/examples.json` (relative to the repository root) with only the known demo/example containers that are running, or removes it when none are running. The demo/example start and stop targets refresh it automatically; run it manually after changing those containers outside `make`. Prometheus reads this file through the `/etc/prometheus/targets` mount without a reload.
+
+Pyroscope has a bundled `blackbox-pyroscope` readiness probe, but no direct scrape of its own metrics; add a job if you want those metrics.
 
 ## Adding Scrape Targets
 

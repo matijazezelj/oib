@@ -416,7 +416,7 @@ oib/
 
 ### Custom Prometheus Scrape Targets
 
-Prometheus only scrapes static targets (there is no Docker service discovery). Edit `metrics/config/prometheus.yml` to add your services:
+Prometheus uses static targets and file-based service discovery for bundled optional components (not Docker service discovery). Edit `metrics/config/prometheus.yml` to add your services:
 
 ```yaml
 scrape_configs:
@@ -426,7 +426,7 @@ scrape_configs:
       # - targets: ['my-app:8080']              # container on oib-network
 ```
 
-Then reload Prometheus with `docker exec oib-prometheus kill -HUP 1` or `make restart-metrics`. The example apps expose `/metrics`, but no scrape job for them ships, so add one if you want their metrics.
+Then reload Prometheus with `docker exec oib-prometheus kill -HUP 1` or `make restart-metrics`. The bundled `examples` job already scrapes the demo and example apps at `/metrics` using `file_sd_configs`. `make prometheus-targets` populates `metrics/config/targets/examples.json` from the known demo/example containers that are running, removing the file when none are running. The demo/example start and stop targets refresh it automatically; run it manually after changing those containers outside `make`. Target-file changes do not require a Prometheus reload.
 
 ### Alert Rules
 
