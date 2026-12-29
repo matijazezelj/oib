@@ -5,7 +5,7 @@ services:
     build: .
     container_name: example-php-laravel
     ports:
-      - "${DEMO_BIND_ADDR:-127.0.0.1}:3005:8000"
+      - "${DEMO_BIND_ADDR:-127.0.0.1}:${DEMO_LARAVEL_PORT:-3005}:8000"
     environment:
       - APP_ENV=production
       - APP_DEBUG=false

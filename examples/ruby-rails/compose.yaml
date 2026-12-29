@@ -5,7 +5,7 @@ services:
     build: .
     container_name: example-ruby-rails
     ports:
-      - "${DEMO_BIND_ADDR:-127.0.0.1}:3004:3000"
+      - "${DEMO_BIND_ADDR:-127.0.0.1}:${DEMO_RAILS_PORT:-3004}:3000"
     environment:
       - RAILS_ENV=production
       - RAILS_LOG_TO_STDOUT=true

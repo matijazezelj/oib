@@ -81,6 +81,9 @@ jobs:
       - name: Prometheus config and alert rule tests (promtool)
         run: make test-rules
 
+      - name: Test settings and port checks
+        run: make test-settings
+
       - name: Validate JSON dashboards
         run: |
           set -euo pipefail
