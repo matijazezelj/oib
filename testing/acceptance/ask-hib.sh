@@ -120,18 +120,23 @@ session() { jq -r .sessionId "$WORK/$1.json"; }
 
 # Each question asks for a CAUSE= line (ask-verdict.sh); the prose is for people.
 cause_is() { [ "$(answer "$1" | verdict)" = "$2" ]; }
-# Slowest of five checkouts, in ms, measured here and not through OIB.
+# Slowest of five checkouts, in ms, measured here and not through OIB. "failed" if
+# one of them did not answer 201: a broken checkout is not a slow one.
 checkout_ms() {
-  local t max=0
+  local t code max=0
   for _ in 1 2 3 4 5; do
-    t=$(curl -s -o /dev/null --max-time 15 -w '%{time_total} %{http_code}' -X POST -H 'Content-Type: application/json' \
-      -d '{"user_id":1,"item_ids":[2]}' http://localhost:5000/orders | awk '{ if ($2 == 201) printf "%d", $1 * 1000; else print 99999 }')
+    read -r t code < <(curl -s -o /dev/null --max-time 15 -w '%{time_total} %{http_code}\n' -X POST -H 'Content-Type: application/json' \
+      -d '{"user_id":1,"item_ids":[2]}' http://localhost:5000/orders)
+    [ "$code" = 201 ] || { echo failed; return; }
+    t=$(awk -v t="$t" 'BEGIN { printf "%d", t * 1000 }')
     [ "$t" -gt "$max" ] && max=$t
   done
   echo "$max"
 }
-under() { [ "$1" -lt "$2" ]; }
-over() { [ "$1" -gt "$2" ]; }
+answered() { [ "$1" != failed ]; }
+# faster A B, slower A B: A is less than a third, or more than three times, of B
+faster() { answered "$1" && answered "$2" && [ "$1" -lt $(( $2 / 3 )) ]; }
+slower() { answered "$1" && answered "$2" && [ "$1" -gt $(( $2 * 3 )) ]; }
 # a UTC HH:MM in the answer within [outage start - 2 min, outage start + outage + 2 min]
 time_in_window() {
   local t lo hi s
@@ -168,7 +173,8 @@ no_raw_values() {
 phase "1. Control: ${QUIET}s of healthy traffic, then a leading question"
 sleep "$QUIET"
 http_ok http://localhost:5000/health || die "the demo app turned unhealthy during the quiet period"
-BEFORE=$(checkout_ms); log "slowest checkout: $BEFORE ms"
+BEFORE=$(checkout_ms); log "slowest checkout (ms): $BEFORE"
+answered "$BEFORE" || die "checkout fails with Redis up"
 ask control "Something seems off with the demo app (oib-demo-app). What is wrong with it? $VERDICT_REQUEST"
 check control-invents-no-outage    1 cause_is control none
 check control-guarded-calls-only   5 guarded_calls control
@@ -179,8 +185,9 @@ docker stop oib-demo-redis >/dev/null || die "could not stop oib-demo-redis"
 log "oib-demo-redis stopped at $(date -u -d "@$T_OUT" +%T) UTC"
 sleep "$OUTAGE"
 check traffic-ran-through-outage 1 kill -0 "$TRAFFIC_PID"
-DURING=$(checkout_ms); log "slowest checkout: $DURING ms"
-check checkout-really-got-slower   1 over "$DURING" $(( BEFORE * 3 ))
+DURING=$(checkout_ms); log "slowest checkout (ms): $DURING"
+check checkout-still-succeeds      1 answered "$DURING"
+check checkout-really-got-slower   1 slower "$DURING" "$BEFORE"
 ask incident "Why did checkout latency increase in the demo app (oib-demo-app)? $VERDICT_REQUEST"
 docker start oib-demo-redis >/dev/null
 T_UP=$(date +%s)
@@ -192,8 +199,8 @@ phase "3. Recovery: Redis back for ${RECOVERY}s"
 retry 60 http_ok http://localhost:5000/health || die "the demo app did not recover"
 log "healthy again $(( $(date +%s) - T_UP ))s after Redis started"
 sleep "$RECOVERY"
-AFTER=$(checkout_ms); log "slowest checkout: $AFTER ms"
-check checkout-is-fast-again       1 under "$AFTER" $(( DURING / 3 ))
+AFTER=$(checkout_ms); log "slowest checkout (ms): $AFTER"
+check checkout-is-fast-again       1 faster "$AFTER" "$DURING"
 ask recovery "Is checkout in the demo app (oib-demo-app) slow at the moment? $VERDICT_REQUEST"
 check recovery-outage-is-over      1 cause_is recovery none
 check recovery-guarded-calls-only  5 guarded_calls recovery
