@@ -143,12 +143,13 @@ Checks `make ask` end to end through [hib](https://github.com/matijazezelj/hib).
 - **Your hib is untouched:** the test runs its own hib daemon, with a copy of your config on a free port (from 4143) plus the block from `make mcp-config`.
 
 What it checks:
-1. **Control:** after a quiet period with Redis up (`QUIET`, default 330 s), a leading question ("what is wrong with the demo app?") must not be answered with a Redis root cause.
-2. **Incident:** with Redis stopped (`OUTAGE`, default 150 s), "why did checkout latency increase?" must name `oib-demo-redis` and a UTC time within the outage window.
-3. **Guarded calls only:** in both runs, the agent queried OIB through hib's guarded tools, meaning `tool.permission` events with `mcp_server=oib` decided by policy. No call went to an unguarded `mcp__oib__` server.
-4. **What reached the model:** the Claude transcript of the run contains none of the raw values the guard should replace: the `oib-network` gateway, the container IPs, and the seed users' emails.
+1. **Control:** after a quiet period with Redis up (`QUIET`, default 330 s), a leading question ("what is wrong with the demo app?") must be answered with no cause.
+2. **Incident:** with Redis stopped (`OUTAGE`, default 150 s), "why did checkout latency increase?" must name `oib-demo-redis` as the cause and a UTC time within the outage window. The test times checkouts itself, to prove that they really got slower.
+3. **Recovery:** with Redis back (`RECOVERY`, default 120 s) and checkouts fast again, "is checkout slow at the moment?" must be answered with no cause. Mentioning the earlier outage is fine.
+4. **Guarded calls only:** in every run, the agent queried OIB through hib's guarded tools, meaning `tool.permission` events with `mcp_server=oib` decided by policy. No call went to an unguarded `mcp__oib__` server.
+5. **What reached the model:** the Claude transcript of the run contains none of the raw values the guard should replace: the `oib-network` gateway, the container IPs, and the seed users' emails.
 
-The answers come from a model, so checks 1 and 2 use patterns, and a run can fail on unusual wording. `KEEP=1` keeps the answers, the events and the paths to the transcripts for reading. Set `HIB` to the command that runs hib if it isn't on your PATH (`HIB="bun ~/hib/src/cli.ts"`), and `MODEL` to choose the model (default `claude@default/sonnet`).
+Each question asks for a last line `CAUSE=<container or none>`, and only that line is judged, never the wording. An answer without it fails. `make test-settings` tests the reading of that line without a model. `KEEP=1` keeps the answers, the events and the paths to the transcripts for reading. Set `HIB` to the command that runs hib if it isn't on your PATH (`HIB="bun ~/hib/src/cli.ts"`), and `MODEL` to choose the model (default `claude@default/sonnet`).
 
 ## Debugging
 

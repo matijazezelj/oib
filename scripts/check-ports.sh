@@ -17,7 +17,7 @@ listening() { (exec 3<>"/dev/tcp/$probe/$1") 2>/dev/null; }
 
 seen=" " bad=0
 for item in "$@"; do
-  IFS== read -r setting port container <<<"$item"
+  IFS='=' read -r setting port container <<<"$item"
   if [[ $seen == *" $port "* ]]; then
     echo "✗ $setting: port $port is used twice" >&2; bad=1; continue
   fi

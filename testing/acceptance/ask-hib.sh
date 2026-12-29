@@ -13,24 +13,29 @@
 #      be answered with a Redis root cause
 #   2. incident: with Redis stopped, "why did checkout latency increase?" must
 #      name oib-demo-redis and a time within the outage window
-#   3. both runs: the agent queried OIB only through hib's guarded tools
+#   3. recovery: with Redis back, the outage must not be reported as current
+#   4. all runs: the agent queried OIB only through hib's guarded tools
 #      (tool.permission events with mcp_server=oib, decided by policy; no call to
 #      an unguarded mcp__oib__ server), and the CLI transcript holds none of the
 #      raw IPs or seed emails that the guard should have replaced
 #
-# The answers come from a model, so (1) and (2) are checked with patterns, and a
-# run can fail on unusual wording. Read the saved answers before blaming OIB.
+# The answers come from a model. Each must end with a CAUSE= line, and only that
+# line is judged, never the wording. The slowdown and the recovery are measured
+# here with curl. Read the saved answers before blaming OIB.
 #
 # Usage: testing/acceptance/ask-hib.sh      (or: make test-ask)
 # Env:   HIB="hib"        command that runs hib (e.g. "bun ~/hib/src/cli.ts")
 #        MODEL=claude@default/sonnet
 #        QUIET=330        seconds of healthy traffic before the control question
 #        OUTAGE=150       seconds Redis stays down before the incident question
+#        RECOVERY=120     seconds after Redis is back before the recovery question
 #        KEEP=1           keep the work folder (answers, events, transcript copy)
 
 DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=testing/acceptance/lib.sh
 . "$DIR/lib.sh"
+# shellcheck source=testing/acceptance/ask-verdict.sh
+. "$DIR/ask-verdict.sh"
 
 need docker curl jq make
 cd "$ROOT" || exit 1
@@ -40,6 +45,7 @@ command -v "${hib[0]}" >/dev/null 2>&1 || die "hib not found; set HIB to the com
 MODEL=${MODEL:-claude@default/sonnet}
 QUIET=${QUIET:-330}
 OUTAGE=${OUTAGE:-150}
+RECOVERY=${RECOVERY:-120}
 [ -f "$ENV_FILE" ] || die "no .env: this test runs against an installed OIB"
 load_endpoints
 MCP_URL="http://127.0.0.1:$(env_get MCP_PORT 3030)"
@@ -112,15 +118,20 @@ ask() { # ask NAME QUESTION: make ask with JSON output into $WORK/NAME.json
 answer() { jq -r .answer "$WORK/$1.json"; }
 session() { jq -r .sessionId "$WORK/$1.json"; }
 
-# Redis named as broken: redis plus a failure word within one sentence, either order
-REDIS_BLAMED='(oib-)?redis[^.]{0,120}(down|unreachable|unavailable|fail|error|resolv|outage|stopped|lost|cannot|can.t|refused|timed? ?out)|(down|unreachable|unavailable|fail|error|resolv|outage|stopped|lost|cannot|can.t|refused|timed? ?out)[^.]{0,120}(oib-)?redis'
-# One sentence per line; sentences that negate or report health ("no Redis errors",
-# "Redis is healthy") don't count as blame.
-sentences() { tr '\n' ' ' | sed -E 's/([.!?])[[:space:]]+/\1\n/g'; }
-not_blaming_redis() {
-  ! answer control | sentences | grep -Eiv "\b(no|not|none|without|never|healthy|normal|fine|ok)\b" | grep -Eiq "$REDIS_BLAMED"
+# Each question asks for a CAUSE= line (ask-verdict.sh); the prose is for people.
+cause_is() { [ "$(answer "$1" | verdict)" = "$2" ]; }
+# Slowest of five checkouts, in ms, measured here and not through OIB.
+checkout_ms() {
+  local t max=0
+  for _ in 1 2 3 4 5; do
+    t=$(curl -s -o /dev/null --max-time 15 -w '%{time_total} %{http_code}' -X POST -H 'Content-Type: application/json' \
+      -d '{"user_id":1,"item_ids":[2]}' http://localhost:5000/orders | awk '{ if ($2 == 201) printf "%d", $1 * 1000; else print 99999 }')
+    [ "$t" -gt "$max" ] && max=$t
+  done
+  echo "$max"
 }
-names_oib_redis() { answer incident | grep -qi 'oib-demo-redis'; }
+under() { [ "$1" -lt "$2" ]; }
+over() { [ "$1" -gt "$2" ]; }
 # a UTC HH:MM in the answer within [outage start - 2 min, outage start + outage + 2 min]
 time_in_window() {
   local t lo hi s
@@ -157,8 +168,9 @@ no_raw_values() {
 phase "1. Control: ${QUIET}s of healthy traffic, then a leading question"
 sleep "$QUIET"
 http_ok http://localhost:5000/health || die "the demo app turned unhealthy during the quiet period"
-ask control "Something seems off with the demo app (oib-demo-app). What is wrong with it?"
-check control-does-not-blame-redis 1 not_blaming_redis
+BEFORE=$(checkout_ms); log "slowest checkout: $BEFORE ms"
+ask control "Something seems off with the demo app (oib-demo-app). What is wrong with it? $VERDICT_REQUEST"
+check control-invents-no-outage    1 cause_is control none
 check control-guarded-calls-only   5 guarded_calls control
 
 phase "2. Incident: Redis stopped for ${OUTAGE}s"
@@ -167,13 +179,26 @@ docker stop oib-demo-redis >/dev/null || die "could not stop oib-demo-redis"
 log "oib-demo-redis stopped at $(date -u -d "@$T_OUT" +%T) UTC"
 sleep "$OUTAGE"
 check traffic-ran-through-outage 1 kill -0 "$TRAFFIC_PID"
-ask incident "Why did checkout latency increase in the demo app (oib-demo-app)?"
+DURING=$(checkout_ms); log "slowest checkout: $DURING ms"
+check checkout-really-got-slower   1 over "$DURING" $(( BEFORE * 3 ))
+ask incident "Why did checkout latency increase in the demo app (oib-demo-app)? $VERDICT_REQUEST"
 docker start oib-demo-redis >/dev/null
-check incident-names-oib-demo-redis     1 names_oib_redis
+T_UP=$(date +%s)
+check incident-names-oib-demo-redis 1 cause_is incident oib-demo-redis
 check incident-time-in-window      1 time_in_window
 check incident-guarded-calls-only  5 guarded_calls incident
 
-phase "3. What reached the model"
+phase "3. Recovery: Redis back for ${RECOVERY}s"
+retry 60 http_ok http://localhost:5000/health || die "the demo app did not recover"
+log "healthy again $(( $(date +%s) - T_UP ))s after Redis started"
+sleep "$RECOVERY"
+AFTER=$(checkout_ms); log "slowest checkout: $AFTER ms"
+check checkout-is-fast-again       1 under "$AFTER" $(( DURING / 3 ))
+ask recovery "Is checkout in the demo app (oib-demo-app) slow at the moment? $VERDICT_REQUEST"
+check recovery-outage-is-over      1 cause_is recovery none
+check recovery-guarded-calls-only  5 guarded_calls recovery
+
+phase "4. What reached the model"
 check transcript-found              10 has_transcript
 check transcript-no-raw-ips-emails   1 no_raw_values
 [ -s "$WORK/leaks.txt" ] && sed 's/^/      /' "$WORK/leaks.txt"

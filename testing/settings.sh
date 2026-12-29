@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/oib-settings.XXXXXX")
-LISTENER= BOX=oibtest-ports-$$ fail=0
+LISTENER='' BOX=oibtest-ports-$$ fail=0
 cleanup() {
   [ -z "$LISTENER" ] || kill "$LISTENER" 2>/dev/null || true
   docker rm -f "$BOX" >/dev/null 2>&1 || true

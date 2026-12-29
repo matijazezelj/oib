@@ -1522,6 +1522,7 @@ test-rules: ## Check the Prometheus config and unit-test the alert rules with pr
 
 test-settings: ## Check which setting wins (argument, shell, .env) and the port checks
 	@testing/settings.sh
+	@testing/acceptance/ask-verdict.sh
 
 test-isolation: ## Self-test of ISOLATED=1: concurrent, interrupted and killed runs clean up
 	@testing/acceptance/isolation-selftest.sh
