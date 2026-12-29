@@ -99,6 +99,11 @@ services:
   cadvisor:
     image: ghcr.io/google/cadvisor:${CADVISOR_VERSION:-v0.60.6}
     container_name: oib-cadvisor
+    # Everything cAdvisor collects by default, except "disk". That one walks the files of
+    # every container again and again. With 60 containers it filled the memory limit with
+    # the kernel's file cache, and the kernel killed cAdvisor.
+    command:
+      - '--enable_metrics=${CADVISOR_METRICS:-app,cpu,cpuLoad,diskIO,memory,network,oom_event,percpu,perf_event,pressure}'
     ports:
       - "127.0.0.1:${CADVISOR_PORT:-8080}:8080"
     volumes:
