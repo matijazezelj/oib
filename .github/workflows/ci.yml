@@ -93,6 +93,11 @@ jobs:
             while IFS= read -r -d '' file; do
               python3 -m json.tool "$file" >/dev/null
             done
+          # A tile that counts problems must say 0 when there are none. Without
+          # "or vector(0)" it says "No data", or keeps showing cleared alerts.
+          if grep -rhoE '"expr": "count\((ALERTS|up == 0).*' grafana/provisioning/dashboards/json | grep -v 'or vector(0)"'; then
+            echo "add 'or vector(0)' to these tiles"; exit 1
+          fi
 
       - name: Validate Makefile entry points
         run: |

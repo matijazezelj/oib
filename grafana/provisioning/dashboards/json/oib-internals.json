@@ -166,7 +166,7 @@
       "gridPos": {"h": 4, "w": 6, "x": 12, "y": 8},
       "id": 11,
       "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "auto"},
-      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(up == 0)", "refId": "A"}],
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(up == 0) or vector(0)", "refId": "A"}],
       "title": "Failed Scrape Targets",
       "type": "stat"
     },
@@ -315,7 +315,7 @@
       "gridPos": {"h": 4, "w": 8, "x": 0, "y": 42},
       "id": 21,
       "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "auto"},
-      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(ALERTS{alertstate=\"firing\"})", "refId": "A"}],
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)", "refId": "A"}],
       "title": "Firing Alerts",
       "type": "stat"
     },
@@ -331,7 +331,7 @@
       "gridPos": {"h": 4, "w": 8, "x": 8, "y": 42},
       "id": 22,
       "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "auto"},
-      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(ALERTS{alertstate=\"pending\"})", "refId": "A"}],
+      "targets": [{"datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(ALERTS{alertstate=\"pending\"}) or vector(0)", "refId": "A"}],
       "title": "Pending Alerts",
       "type": "stat"
     },
