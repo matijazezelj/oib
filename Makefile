@@ -8,7 +8,7 @@
         install-mcp uninstall-mcp logs-mcp mcp-config test-mcp ask test-ask \
         network health doctor check-ports update update-grafana update-logging update-metrics update-telemetry update-profiling latest \
         clean ps validate open disk-usage version demo demo-examples demo-examples-stop demo-app demo-app-stop demo-traffic bootstrap prometheus-targets \
-        test-load test-stress test-spike test-api test-backup test-upgrade test-tempo-recovery test-isolation test-rules test-restricted \
+        test-load test-stress test-spike test-api test-backup test-upgrade test-tempo-recovery test-isolation test-rules test-demo-app test-restricted \
         backup backup-prometheus backup-loki backup-tempo backup-grafana backup-pyroscope \
         migrate-grafana-volume migrate-tempo rollback-tempo tempo-guard restore restore-all restore-prometheus restore-loki restore-tempo restore-grafana restore-pyroscope
 
@@ -1523,6 +1523,9 @@ test-rules: ## Check the Prometheus config and unit-test the alert rules with pr
 test-settings: ## Check which setting wins (argument, shell, .env) and the port checks
 	@testing/settings.sh
 	@testing/acceptance/ask-verdict.sh
+
+test-demo-app: ## Check that the demo app keeps nothing in memory per database connection (needs Docker)
+	@testing/demo-app-leak.sh
 
 test-isolation: ## Self-test of ISOLATED=1: concurrent, interrupted and killed runs clean up
 	@testing/acceptance/isolation-selftest.sh
