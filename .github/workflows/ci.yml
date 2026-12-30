@@ -84,6 +84,9 @@ jobs:
       - name: Test settings and port checks
         run: make test-settings
 
+      - name: Demo app memory check
+        run: make test-demo-app
+
       - name: Validate JSON dashboards
         run: |
           set -euo pipefail

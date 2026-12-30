@@ -16,7 +16,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 
 # OpenTelemetry imports
-from opentelemetry import trace
+from opentelemetry import metrics as otel_metrics, trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -85,6 +85,11 @@ otlp_exporter = OTLPSpanExporter(endpoint=OTLP_ENDPOINT, insecure=True)
 provider.add_span_processor(BatchSpanProcessor(otlp_exporter))
 trace.set_tracer_provider(provider)
 tracer = trace.get_tracer(__name__)
+
+# Without a meter provider, OpenTelemetry keeps every meter it hands out in case
+# one is set later, and the psycopg2 instrumentation asks for a new meter on each
+# connect(). This app's metrics come from prometheus_client, so use a no-op one.
+otel_metrics.set_meter_provider(otel_metrics.NoOpMeterProvider())
 
 # Instrument libraries
 Psycopg2Instrumentor().instrument()
