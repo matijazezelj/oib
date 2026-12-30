@@ -190,6 +190,7 @@ cp .env.example .env
 | `PROMETHEUS_PORT` | `9090` | Prometheus API port (localhost only) |
 | `ALLOY_METRICS_PORT` | `12347` | Alloy metrics UI port (localhost only) |
 | `CADVISOR_PORT` | `8080` | cAdvisor port (localhost only) |
+| `CADVISOR_METRICS` | all defaults except `disk` | What cAdvisor collects, separated by commas. Add `disk` for the disk usage of each container (`container_fs_usage_bytes` and others). It reads all their files repeatedly, so raise the memory limit too if you run many containers |
 | `BLACKBOX_PORT` | `9115` | Blackbox Exporter port (localhost only) |
 | `TEMPO_HTTP_PORT` | `3200` | Tempo HTTP API port (localhost only) |
 | `TEMPO_GRPC_PORT` | `9095` | Tempo gRPC port (localhost only) |

@@ -189,6 +189,14 @@ The demo app's PostgreSQL and Redis (`oib-demo-postgres`, `oib-demo-redis`) publ
 
 The database schema and seed data come from `services/init/`, mounted into the demo's PostgreSQL. The default credentials are `oib` / `oib_secret` (`POSTGRES_USER`/`POSTGRES_PASSWORD` in `.env`). PostgreSQL and Redis are only reachable on `oib-network`: the demo publishes no host ports for them, and `make demo-app` prints their internal endpoints (`oib-demo-postgres:5432` and `oib-demo-redis:6379`). Their names are separate from the shared-services containers. With the default app ports (`5000` for the demo app and `3002`–`3005` for the four examples), these stacks can run together; custom port overrides must still avoid conflicts.
 
+Another program on one of these ports (XIB's Grafanas use 3001 to 3006, for example)? The make targets say which one, before starting anything. Pick other ports with `DEMO_APP_PORT`, `DEMO_FLASK_PORT`, `DEMO_EXPRESS_PORT`, `DEMO_RAILS_PORT` and `DEMO_LARAVEL_PORT`, or another local address with `DEMO_BIND_ADDR=127.0.0.2` (Linux). Set them in `.env`, or for one run:
+
+```bash
+make demo-examples DEMO_FLASK_PORT=3102 DEMO_EXPRESS_PORT=3103
+```
+
+An argument wins over a variable in your shell, which wins over `.env`.
+
 ---
 
 ### Python Flask (`python-flask/`)

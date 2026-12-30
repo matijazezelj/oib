@@ -22,8 +22,10 @@ BOLD := $(shell printf '\033[1m')
 
 # Read only endpoint values needed by Make and emit them only when they match
 # their expected grammar. Raw .env text must never be spliced into shell recipes.
-env_port = $(strip $(shell awk -F= '$$1 == "$(1)" { v=substr($$0,index($$0,"=")+1); if (v ~ /^[0-9]+$$/) print v; exit }' "$(CURDIR)/.env" 2>/dev/null))
-env_addr = $(strip $(shell awk -F= '$$1 == "$(1)" { v=substr($$0,index($$0,"=")+1); if (v ~ /^[A-Za-z0-9_.:-]+$$/) print v; exit }' "$(CURDIR)/.env" 2>/dev/null))
+# Like Docker Compose, a variable set in your shell wins over .env. An argument
+# (make demo-app DEMO_APP_PORT=5001) wins over both.
+env_port = $(strip $(shell awk -F= 'BEGIN { v=ENVIRON["$(1)"]; if (v ~ /^[0-9]+$$/) { print v; exit } } $$1 == "$(1)" { v=substr($$0,index($$0,"=")+1); if (v ~ /^[0-9]+$$/) print v; exit }' "$(CURDIR)/.env" 2>/dev/null))
+env_addr = $(strip $(shell awk -F= 'BEGIN { v=ENVIRON["$(1)"]; if (v ~ /^[A-Za-z0-9_.:-]+$$/) { print v; exit } } $$1 == "$(1)" { v=substr($$0,index($$0,"=")+1); if (v ~ /^[A-Za-z0-9_.:-]+$$/) print v; exit }' "$(CURDIR)/.env" 2>/dev/null))
 
 # Deployment mode, read from .env (see .env.example):
 #   standard   - everything, including the collectors that need the Docker
@@ -91,15 +93,19 @@ OTEL_HTTP_URL := http://$(OTEL_CONNECT_HOST):$(OTEL_HTTP_PORT)
 PYROSCOPE_URL := http://$(if $(filter 0.0.0.0 ::,$(PYROSCOPE_BIND_ADDR)),127.0.0.1,$(PYROSCOPE_BIND_ADDR)):$(PYROSCOPE_PORT)
 MCP_URL := http://127.0.0.1:$(MCP_PORT)
 
-# Demo app and examples (DEMO_BIND_ADDR applies to all of them; only the demo
-# app's port is configurable). A wildcard bind address is reached via loopback.
+# Demo app and examples (DEMO_BIND_ADDR applies to all of them). A wildcard bind
+# address is reached via loopback.
 POSTGRES_PORT := $(or $(call env_port,POSTGRES_PORT),5432)
 REDIS_PORT := $(or $(call env_port,REDIS_PORT),6379)
 DEMO_BIND_ADDR := $(or $(call env_addr,DEMO_BIND_ADDR),127.0.0.1)
 DEMO_APP_PORT := $(or $(call env_port,DEMO_APP_PORT),5000)
 DEMO_CONNECT_HOST := $(if $(filter 0.0.0.0 ::,$(DEMO_BIND_ADDR)),127.0.0.1,$(DEMO_BIND_ADDR))
 DEMO_APP_URL := http://$(DEMO_CONNECT_HOST):$(DEMO_APP_PORT)
-EXAMPLE_URLS := $(foreach p,3002 3003 3004 3005,http://$(DEMO_CONNECT_HOST):$(p))
+DEMO_FLASK_PORT := $(or $(call env_port,DEMO_FLASK_PORT),3002)
+DEMO_EXPRESS_PORT := $(or $(call env_port,DEMO_EXPRESS_PORT),3003)
+DEMO_RAILS_PORT := $(or $(call env_port,DEMO_RAILS_PORT),3004)
+DEMO_LARAVEL_PORT := $(or $(call env_port,DEMO_LARAVEL_PORT),3005)
+EXAMPLE_URLS := $(foreach p,$(DEMO_FLASK_PORT) $(DEMO_EXPRESS_PORT) $(DEMO_RAILS_PORT) $(DEMO_LARAVEL_PORT),http://$(DEMO_CONNECT_HOST):$(p))
 
 CORE_PORTS := $(GRAFANA_PORT) $(LOKI_PORT) $(ALLOY_LOGGING_PORT) $(PROMETHEUS_PORT) \
               $(ALLOY_METRICS_PORT) $(CADVISOR_PORT) $(BLACKBOX_PORT) \
@@ -1311,10 +1317,12 @@ demo-examples: ## Run example apps and generate traffic for all languages
 	@echo "$(BOLD)🧪 Running example apps...$(RESET)"
 	@echo ""
 	@$(MAKE) --no-print-directory network
+	@scripts/check-ports.sh $(DEMO_BIND_ADDR) \
+		DEMO_FLASK_PORT=$(DEMO_FLASK_PORT)=example-flask-app DEMO_EXPRESS_PORT=$(DEMO_EXPRESS_PORT)=example-express-app \
+		DEMO_RAILS_PORT=$(DEMO_RAILS_PORT)=example-ruby-rails DEMO_LARAVEL_PORT=$(DEMO_LARAVEL_PORT)=example-php-laravel
 	@for dir in examples/python-flask examples/node-express examples/ruby-rails examples/php-laravel; do \
 		echo "$(CYAN)Starting $$dir...$(RESET)"; \
-		cd $$dir && $(DOCKER_COMPOSE) up -d; \
-		cd - >/dev/null; \
+		(cd $$dir && $(DOCKER_COMPOSE) up -d) || { echo "$(RED)✗ $$dir did not start$(RESET)"; exit 1; }; \
 	done
 	@$(MAKE) --no-print-directory prometheus-targets
 	@echo ""
@@ -1350,6 +1358,7 @@ demo-app: ## Start demo app with PostgreSQL & Redis (realistic traces)
 	@echo "$(BOLD)🚀 Starting Demo App with PostgreSQL & Redis...$(RESET)"
 	@echo ""
 	@$(MAKE) --no-print-directory network
+	@scripts/check-ports.sh $(DEMO_BIND_ADDR) DEMO_APP_PORT=$(DEMO_APP_PORT)=oib-demo-app
 	@cd examples/demo-app && $(DOCKER_COMPOSE) up -d --build
 	@echo ""
 	@echo "$(CYAN)Waiting for services...$(RESET)"
@@ -1510,6 +1519,10 @@ test-rules: ## Check the Prometheus config and unit-test the alert rules with pr
 	@img=prom/prometheus:$(or $(call env_addr,PROMETHEUS_VERSION),v3.16.0); \
 	docker run --rm --entrypoint promtool -v "$(CURDIR)/metrics/config:/etc/prometheus:ro" $$img check config --syntax-only /etc/prometheus/prometheus.yml && \
 	docker run --rm --entrypoint promtool -v "$(CURDIR):/w:ro" -w /w/testing/rules $$img test rules oib-alerts.test.yml
+
+test-settings: ## Check which setting wins (argument, shell, .env) and the port checks
+	@testing/settings.sh
+	@testing/acceptance/ask-verdict.sh
 
 test-isolation: ## Self-test of ISOLATED=1: concurrent, interrupted and killed runs clean up
 	@testing/acceptance/isolation-selftest.sh
