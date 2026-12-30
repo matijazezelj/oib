@@ -2,6 +2,7 @@
 # Reads the verdict line that ask-hib.sh asks for, so a check never has to guess
 # from the wording. Run directly, it tests itself (no Docker, no hib, no model).
 
+# shellcheck disable=SC2034 # used by ask-hib.sh, which loads this file
 VERDICT_REQUEST='End with one more line, exactly in this form: CAUSE=<name of the container at fault right now, or none>'
 
 # verdict < answer: the container name, "none", or "missing" when there isn't exactly one verdict
